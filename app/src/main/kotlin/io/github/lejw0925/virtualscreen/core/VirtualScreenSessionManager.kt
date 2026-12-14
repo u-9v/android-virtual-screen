@@ -480,7 +480,16 @@ class VirtualScreenSessionManager(
     /** Closes one screen; its privileged process and hosted apps are stopped by the backend. */
     suspend fun close(owner: String, token: String, screenId: String? = null): OperationEnvelope = mutex.withLock {
         requireLease(owner, token)
-        val target = requireSlot(screenId)
+        val target = synchronized(stateLock) {
+            screenId?.takeIf { it.isNotBlank() }?.let { screens[it] } ?: if (screenId == null) activeLocked() else null
+        }
+        if (target == null) {
+            if (screenId != null) return@withLock OperationEnvelope.failure("NO_VIRTUAL_SCREEN")
+            // Legacy behavior: closing an already-empty manager clears a stale creation error.
+            fence()
+            update { it.copy(status = SessionStatus.STOPPED, errorCode = null, detail = null) }
+            return@withLock OperationEnvelope.success("closed" to false, "remaining" to 0, "screens" to emptyList<Any>())
+        }
         fence()
         closeSlot(target)
         OperationEnvelope.success("screen_id" to target.id, "closed" to true, "remaining" to screens.size, "screens" to summaries())
