@@ -33,8 +33,8 @@ private class ClientSession(val id: String,val name: String,val version: String,
 /** Streamable HTTP, JSON response mode (GET/SSE is deliberately unsupported). */
 class McpServerController(context: Context,private val sessions: VirtualScreenSessionManager,
     private val log: ActivityLogger = ActivityLogger.NONE,
-    private val nowMillis: () -> Long = { System.nanoTime() / 1_000_000 },
-    hotfix: HotfixManager? = null) {
+    hotfix: HotfixManager? = null,
+    private val nowMillis: () -> Long = { System.nanoTime() / 1_000_000 }) {
     companion object {
         const val DEFAULT_PORT = 8732
         val VERSIONS = listOf("2025-11-25","2025-06-18","2025-03-26")
