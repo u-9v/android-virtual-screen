@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -40,7 +42,7 @@ android {
     if (!ciDebugKeystore.isNullOrBlank()) {
         val keystore = layout.buildDirectory.file("ci/debug.jks").get().asFile
         keystore.parentFile.mkdirs()
-        keystore.writeBytes(java.util.Base64.getDecoder().decode(ciDebugKeystore))
+        keystore.writeBytes(Base64.getDecoder().decode(ciDebugKeystore))
         signingConfigs.create("ciDebug") {
             storeFile = keystore
             storePassword = providers.environmentVariable("AVS_DEBUG_STORE_PASSWORD").get()
