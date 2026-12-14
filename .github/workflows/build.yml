@@ -28,13 +28,33 @@ jobs:
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
         with:
           packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: robolectric-${{ runner.os }}-${{ hashFiles('app/build.gradle.kts') }}
+          restore-keys: robolectric-${{ runner.os }}-
       - name: Verify and build
         env:
           AVS_DEBUG_KEYSTORE_BASE64: ${{ secrets.AVS_DEBUG_KEYSTORE_BASE64 }}
           AVS_DEBUG_STORE_PASSWORD: ${{ secrets.AVS_DEBUG_STORE_PASSWORD }}
           AVS_DEBUG_KEY_ALIAS: ${{ secrets.AVS_DEBUG_KEY_ALIAS }}
           AVS_DEBUG_KEY_PASSWORD: ${{ secrets.AVS_DEBUG_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease :device-fixture:assembleDebug :app:assembleDebugAndroidTest
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            log="/tmp/gradle-$attempt.log"
+            if ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease :device-fixture:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            if grep -Eq 'was not found in any of the following sources|Could not resolve|MavenArtifactFetcher|Connection reset|timed out|Read timed out' "$log"; then
+              echo "Network/dependency resolution failure; retrying (attempt $attempt/3) ..."
+              sleep $((attempt * 15))
+            else
+              exit 1
+            fi
+          done
+          exit 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
