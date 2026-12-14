@@ -1,4 +1,5 @@
 import java.util.Base64
+import org.gradle.api.tasks.Copy
 
 plugins {
     id("com.android.application")
@@ -9,6 +10,15 @@ java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(25)
     }
+}
+
+// Robolectric otherwise downloads this 144 MB framework jar with a fragile
+// HttpURLConnection at test runtime. Let Gradle resolve/copy it once instead.
+val robolectricRuntime by configurations.creating
+val robolectricDeps = layout.buildDirectory.dir("robolectric-deps")
+val copyRobolectricRuntime by tasks.registering(Copy::class) {
+    from(robolectricRuntime)
+    into(robolectricDeps)
 }
 
 android {
@@ -100,7 +110,10 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
+            it.dependsOn(copyRobolectricRuntime)
             it.systemProperty("sun.net.http.allowRestrictedHeaders", "true")
+            it.systemProperty("robolectric.offline", "true")
+            it.systemProperty("robolectric.dependency.dir", robolectricDeps.get().asFile.absolutePath)
             it.jvmArgs("--enable-native-access=ALL-UNNAMED")
         }
     }
@@ -130,6 +143,7 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20260814")
     testImplementation("org.robolectric:robolectric:4.17")
+    robolectricRuntime("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     testImplementation("io.ktor:ktor-server-test-host-jvm:3.3.3")
     androidTestImplementation("androidx.test:runner:1.7.0")
