@@ -117,7 +117,7 @@ class ShizukuBackend(context: Context) : CommandBackend(context) {
         // Removal of an old UserService is asynchronous in Shizuku. A new identity
         // prevents that removal from deleting an immediately rebound service.
         val args = Shizuku.UserServiceArgs(ComponentName(context.packageName, ShizukuDisplayService::class.java.name))
-            .daemon(false).tag("virtual-screen-${UUID.randomUUID()}").processNameSuffix("display")
+            .daemon(false).tag("virtual-screen-${UUID.randomUUID()}").processNameSuffix(serviceSuffix)
             .version(BuildConfig.VERSION_CODE * 100 + 7)
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -153,7 +153,7 @@ class ShizukuBackend(context: Context) : CommandBackend(context) {
         val expected = bindingEpoch.incrementAndGet()
         val connected = CompletableDeferred<IBinder>()
         val args = StellarServiceArgs.Builder(ShizukuDisplayService::class.java)
-            .processNameSuffix("display")
+            .processNameSuffix(serviceSuffix)
             .tag("virtual-screen-${UUID.randomUUID()}")
             .versionCode((BuildConfig.VERSION_CODE * 100 + 7).toLong())
             .serviceMode(ServiceMode.ONE_TIME)

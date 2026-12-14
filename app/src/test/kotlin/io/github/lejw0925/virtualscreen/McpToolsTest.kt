@@ -127,7 +127,8 @@ class McpToolsTest {
         val specs=registry.tools.associateBy { it.name }
         assertEquals(setOf("acquire_control","release_control","request_control","get_status","get_request_receipt",
             "create_screen","configure_screen","close_screen","list_apps","launch_app","observe","tap_at","long_press_at","swipe_path","scroll_at",
-            "input_text","node_action","press_key","wait"),specs.keys)
+            "input_text","node_action","press_key","wait","list_screens","select_screen","close_all_screens",
+            "get_runtime_diagnostics","read_logs","apply_hotfix","rollback_hotfix","get_hotfix_status"),specs.keys)
         assertFalse(specs.getValue("acquire_control").schema.getJSONObject("properties").has("lease_token"))
         assertTrue(specs.getValue("get_request_receipt").schema.getJSONArray("required").toString().contains("request_id"))
         assertTrue(specs.getValue("list_apps").readOnly)
@@ -326,7 +327,7 @@ class McpToolsTest {
         val sessions=VirtualScreenSessionManager(RuntimeEnvironment.getApplication(),FakeBackend(BackendKind.ROOT),FakeBackend(BackendKind.SHIZUKU))
         var language=UiLanguage.ZH_HANS
         val registry=McpToolRegistry(sessions) { language }
-        val names=registry.tools.map { it.name }; assertEquals(19,names.size)
+        val names=registry.tools.map { it.name }; assertEquals(27,names.size)
         for(l in UiLanguage.entries) {
             language=l
             assertEquals(names,registry.tools.map { it.name })

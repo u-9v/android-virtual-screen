@@ -18,6 +18,7 @@ import android.os.HandlerThread
 import android.os.PowerManager
 import android.os.SystemClock
 import android.view.Surface
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -103,7 +104,7 @@ internal class PrivilegedDisplayEngine : AutoCloseable {
         val current = display ?: error("DISPLAY_GONE")
         check(manager.getDisplay(current.display.displayId) != null) { "DISPLAY_GONE" }
         val action = request.getString("action")
-        if (action == "close") { release(); return ok().put("closed", true) }
+        if (action == "close") { val stopped = release(); return ok().put("closed", true).put("closed_packages", JSONArray(stopped)) }
         if (action == "cancel") { input?.cancelActive(); return ok() }
         if (action == "probe") return geometry().put("ok", true).put("interactive", power.isInteractive).put("locked", keyguard.isDeviceLocked)
         touched = SystemClock.elapsedRealtime()
@@ -136,7 +137,7 @@ internal class PrivilegedDisplayEngine : AutoCloseable {
             val intent=android.content.Intent().setClassName(io.github.lejw0925.virtualscreen.BuildConfig.APPLICATION_ID,
                 io.github.lejw0925.virtualscreen.BuildConfig.APPLICATION_ID+".ui.ViewerActivity")
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_NO_ANIMATION)
-                .putExtra("pip",true)
+                .putExtra("pip",true).putExtra("display_id",displayId)
             val activityManager=ActivityManager::class.java.getDeclaredMethod("getService").invoke(null)
             // app_process has no registered ApplicationThread. A null caller uses
             // the real Binder root/shell identity instead of the synthetic system context.
@@ -249,8 +250,34 @@ internal class PrivilegedDisplayEngine : AutoCloseable {
         return JSONObject().put("displayId", d.displayId).put("width", size.x).put("height", size.y).put("rotation", d.rotation)
     }
 
-    @Synchronized private fun release() {
+    /**
+     * Closing a display must not leave its apps running invisibly. Before releasing the
+     * surface, stop packages whose tasks live only on this display. A package that also
+     * has a phone-display task is left alone so the owner's main-screen session survives.
+     * System packages are reported but never force-stopped.
+     */
+    @Synchronized private fun release(): List<String> {
         handler.removeCallbacks(idle)
+        val stopped = mutableListOf<String>()
+        val currentDisplay = display?.display?.displayId
+        if (currentDisplay != null) {
+            val tasks = runCatching { runningTasks() }.getOrDefault(emptyList())
+            val onPhone = tasks.filter { taskDisplay(it) == 0 }.flatMap { task -> listOfNotNull(task.baseActivity?.packageName, task.topActivity?.packageName) }.toSet()
+            val onDisplay = tasks.filter { taskDisplay(it) == currentDisplay }.flatMap { task -> listOfNotNull(task.baseActivity?.packageName, task.topActivity?.packageName) }.toSet()
+            val owner = io.github.lejw0925.virtualscreen.BuildConfig.APPLICATION_ID
+            onDisplay.asSequence()
+                .filter { it != owner && it !in onPhone }
+                .distinct()
+                .forEach { pkg ->
+                    val system = runCatching {
+                        context.packageManager.getApplicationInfo(pkg, 0).flags and ApplicationInfo.FLAG_SYSTEM != 0
+                    }.getOrDefault(true)
+                    if (!system) {
+                        runCatching { command(listOf("/system/bin/am", "force-stop", pkg)) }
+                            .onSuccess { stopped += pkg }
+                    }
+                }
+        }
         runCatching { mirror?.close() }; mirror=null
         input?.close(); input = null
         runCatching { rotation?.close() }; rotation = null
@@ -260,6 +287,7 @@ internal class PrivilegedDisplayEngine : AutoCloseable {
         runCatching { wakeLock?.release() }; wakeLock = null
         id = ""
         hostedTasks.clear()
+        return stopped
     }
 
     override fun close() { release(); handler.removeCallbacksAndMessages(null); frames.quitSafely() }

@@ -33,7 +33,8 @@ private class ClientSession(val id: String,val name: String,val version: String,
 /** Streamable HTTP, JSON response mode (GET/SSE is deliberately unsupported). */
 class McpServerController(context: Context,private val sessions: VirtualScreenSessionManager,
     private val log: ActivityLogger = ActivityLogger.NONE,
-    private val nowMillis: () -> Long = { System.nanoTime() / 1_000_000 }) {
+    private val nowMillis: () -> Long = { System.nanoTime() / 1_000_000 },
+    hotfix: HotfixManager? = null) {
     companion object {
         const val DEFAULT_PORT = 8732
         val VERSIONS = listOf("2025-11-25","2025-06-18","2025-03-26")
@@ -49,7 +50,7 @@ class McpServerController(context: Context,private val sessions: VirtualScreenSe
     val approvals = ControlApprovalManager(sessions,initiallyAlwaysAllow=false,saveAlwaysAllow = { allowed ->
         approvalPrefs.edit().putString("token",if(allowed) tokenFingerprint(state().token) else null).apply()
     })
-    private val registry = McpToolRegistry(sessions,approvals,{ owner -> clients[owner]?.name ?: "MCP client" })
+    private val registry = McpToolRegistry(sessions,approvals,{ owner -> clients[owner]?.name ?: "MCP client" },hotfix=hotfix,log=log)
     val activity get() = registry.activity
     private val mutableState = MutableStateFlow(McpServerState())
     val flow = mutableState.asStateFlow()

@@ -19,7 +19,7 @@ import org.json.JSONObject
 class McpToolProbe(private val sessions: VirtualScreenSessionManager) {
     suspend fun run(onProgress: (Int, Int, String) -> Unit = { _, _, _ -> }): McpToolProbeReport {
         val registry = McpToolRegistry(sessions)
-        val tools = registry.tools.map { it.name }
+        val tools = registry.tools.filter { it.probe }.map { it.name }
         val started = System.currentTimeMillis()
         val results = mutableListOf<ToolProbeResult>()
         val owner = VirtualScreenSessionManager.PROBE_CLIENT_PREFIX + UUID.randomUUID()

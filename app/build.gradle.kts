@@ -117,6 +117,8 @@ dependencies {
     implementation("io.ktor:ktor-server-core-jvm:3.3.3")
     implementation("com.squareup.okhttp3:okhttp:5.5.0")
     implementation("org.tomlj:tomlj:1.1.1")
+    // Pure-Java hotfix runtime; no on-device compiler or APK rebuild required.
+    implementation("org.mozilla:rhino:1.7.15")
 
     // Settings keep their existing saved back stack and display lifecycle.
     implementation("androidx.compose.material3:material3:1.5.0-alpha29")

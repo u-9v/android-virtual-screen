@@ -1,6 +1,8 @@
 package io.github.lejw0925.virtualscreen.mcp
 
 import android.graphics.Bitmap
+import android.os.Build
+import io.github.lejw0925.virtualscreen.BuildConfig
 import android.util.Base64
 import io.github.lejw0925.virtualscreen.backend.*
 import io.github.lejw0925.virtualscreen.core.*
@@ -18,13 +20,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.coroutines.coroutineContext
 
-data class McpTool(val name: String,val description: String,val schema: JSONObject,val readOnly: Boolean = false)
+data class McpTool(val name: String,val description: String,val schema: JSONObject,val readOnly: Boolean = false,val probe: Boolean = true)
 data class ToolActivity(val id: String,val owner: String,val tool: String,val purpose: String,val phase: String,val code: String? = null)
 
 class McpToolRegistry(private val sessions: VirtualScreenSessionManager,
     private val approvals: ControlApprovalManager = ControlApprovalManager(sessions),
     private val clientName: (String) -> String = { "MCP client" },
-    private val language: () -> UiLanguage = { sessions.systemLanguage }) {
+    private val language: () -> UiLanguage = { sessions.systemLanguage },
+    private val hotfix: HotfixManager? = null,
+    private val log: ActivityLogger = ActivityLogger.NONE) {
+    private val activityLog: ActivityLog? = log as? ActivityLog
     private val defaultOperationObservation = "tree"
     private val current=MutableStateFlow<ToolActivity?>(null)
     val activity=current.asStateFlow()
@@ -42,7 +47,7 @@ class McpToolRegistry(private val sessions: VirtualScreenSessionManager,
     val tools: List<McpTool> get() {
         val l=language()
         fun t(h: String,e: String,z: String)=l.text(h,e,z)
-        return listOf(
+        val base = listOf(
             tool(l,"acquire_control",t("申请独占控制权，无需 lease_token。每个带租约的操作自动续期，闲置五分钟释放控制并收起远程画中画。身份绑定当前 MCP 会话。","Acquire exclusive control for this MCP session. No lease_token is needed. Each lease-authenticated operation refreshes the five-minute idle deadline; expiry releases control and hides the remote PiP.","申請獨佔控制權，無需 lease_token。每個帶租約的操作自動續期，閒置五分鐘釋放控制並收起遠端子母畫面。身分繫結目前 MCP 工作階段。")),
             tool(l,"release_control",t("释放当前会话的控制权并收起远程画中画，使旧租约和观察失效。","Release this session's control, hide the remote PiP, and invalidate its lease and observations.","釋放目前工作階段的控制權並收起遠端子母畫面，使舊租約和觀察失效。"),lease,lease.keys),
             tool(l,"request_control",t("控制权被手机或其他 Agent 占用时，发送通知申请接管。用户可允许一次或始终允许；立即返回 pending，不阻塞服务。用 action=status 和 approval_id 每秒查询，获批后使用新 lease_token 并重新观察。始终允许仅自动接管手机占用，不能绕过其他 Agent 的审批。","Request occupied control through a phone notification. The user can allow once or always. Returns pending immediately; poll action=status with approval_id once per second. Approval returns a new lease_token; observe again. Always allow applies only to phone occupancy; competing agents still require approval.","控制權被手機或其他 Agent 佔用時，傳送通知申請接管。使用者可允許一次或始終允許；立即傳回 pending。用 action=status 和 approval_id 每秒查詢，獲批後使用新 lease_token 並重新觀察。始終允許僅自動接管手機佔用，其他 Agent 仍需審批。"),
@@ -67,7 +72,15 @@ class McpToolRegistry(private val sessions: VirtualScreenSessionManager,
                 observed+after+mapOf("node_id" to string(),"selector" to selector,"action" to choice("click","long_click","focus","scroll_forward","scroll_backward","set_text"),"value" to string(20000)),observed.keys+"action",branches=mapOf("set_text" to setOf("value"))),
             tool(l,"press_key",t("发送虚拟屏导航或编辑按键。默认返回键 4；禁止电源、主屏等全局按键。","Send a display-scoped navigation or editing key. Default: Back (4). Global power/home keys are rejected.","傳送虛擬螢幕導覽或編輯按鍵。預設返回鍵 4；禁止電源、主螢幕等全域按鍵。"),observed+after+("key_code" to integer(4,123).put("enum",JSONArray(DisplayKeys.codes))),observed.keys),
             tool(l,"wait",t("最多等待 30 秒。delay 返回 compact 节点树且不截图；frame_changed 需 fingerprint；node_text 需 text；node_present/absent 需 selector；app_foreground 需 package；ui_stable 要求画面持续稳定 500 毫秒。节点条件不截图。返回新观察及 condition_matched；超时返回当前状态，取消后重新观察。","Wait up to 30 seconds. delay returns a compact node tree without an image; frame_changed requires fingerprint; node_text requires text; node_present/absent requires selector; app_foreground requires package; ui_stable requires 500 ms of unchanged frames. Node conditions avoid screenshots. Return a fresh observation and condition_matched; timeout returns current state, and cancellation requires re-observation.","最多等待 30 秒。delay 傳回 compact 節點樹且不截圖；frame_changed 需 fingerprint；node_text 需 text；node_present/absent 需 selector；app_foreground 需 package；ui_stable 要求畫面持續穩定 500 毫秒。節點條件不截圖。傳回新觀察及 condition_matched；逾時傳回目前狀態，取消後重新觀察。"),
-                lease+mapOf("condition" to choice("delay","frame_changed","node_text","node_present","node_absent","app_foreground","ui_stable"),"text" to string(),"case_sensitive" to boolean(),"fingerprint" to string(),"selector" to selector,"package" to string(),"timeout_ms" to integer(0,30000)),lease.keys,readOnly=true)
+                lease+mapOf("condition" to choice("delay","frame_changed","node_text","node_present","node_absent","app_foreground","ui_stable"),"text" to string(),"case_sensitive" to boolean(),"fingerprint" to string(),"selector" to selector,"package" to string(),"timeout_ms" to integer(0,30000)),lease.keys,readOnly=true),
+            tool(l,"list_screens",t("列出全部虚拟屏及其显示 ID、尺寸、包名、活动状态和错误。无需重建显示。","List every virtual screen with its display ID, geometry, package, active state and error. Does not rebuild anything.","列出全部虛擬螢幕及其顯示 ID、尺寸、套件名稱、活動狀態和錯誤。無需重建顯示。"),lease,lease.keys,readOnly=true),
+            tool(l,"select_screen",t("选择后续工具默认使用的虚拟屏。不影响其他屏，也不改变控制租约。","Select the screen used by subsequent tools when screen_id is omitted. Other screens and the control lease are unchanged.","選擇後續工具預設使用的虛擬螢幕。不影響其他螢幕，也不改變控制租約。"),lease+mapOf("screen_id" to string(128)),lease.keys+"screen_id"),
+            tool(l,"close_all_screens",t("关闭全部虚拟屏，屏内应用一并停止；保留 MCP 服务和控制租约。","Close every virtual screen and stop its hosted apps; keep the MCP server and control lease.","關閉全部虛擬螢幕，螢幕內應用程式一併停止；保留 MCP 服務和控制租約。"),lease,lease.keys),
+            tool(l,"get_runtime_diagnostics",t("读取应用版本、后端、全部虚拟屏、热更新状态和最近日志摘要，用于远程排障。","Read app version, backend, all screens, hotfix state and recent log summaries for remote diagnosis.","讀取應用程式版本、後端、全部虛擬螢幕、熱更新狀態和最近日誌摘要，用於遠端排障。"),mapOf("log_limit" to integer(0,80)),emptyList(),readOnly=true,probe=false),
+            tool(l,"read_logs",t("读取应用私有运行日志，可按 category 过滤；不会读取系统 logcat。","Read the app's private runtime log, optionally filtered by category. Never reads system logcat.","讀取應用程式私有執行日誌，可按 category 篩選；不會讀取系統 logcat。"),mapOf("limit" to integer(1,100),"category" to string(40)),emptyList(),readOnly=true,probe=false),
+            tool(l,"apply_hotfix",t("通过 MCP 热更新一段 JavaScript 修复脚本：可注册新工具、拦截内置工具调用、调整有界运行策略。脚本原子替换并在当前进程立即生效，无需重新编译或安装。dry_run=true 只校验。","Hot-apply a JavaScript repair over MCP: register new tools, wrap built-in tool calls, or adjust bounded runtime policies. The script is replaced atomically and takes effect in the current process without rebuilding or reinstalling. dry_run=true validates only.","透過 MCP 熱更新一段 JavaScript 修復指令碼：可註冊新工具、攔截內建工具呼叫、調整有界執行策略。指令碼原子替換並在目前程序立即生效，無需重新編譯或安裝。dry_run=true 只驗證。"),mapOf("script" to string(70000).put("minLength",1),"name" to string(80),"description" to string(300),"dry_run" to boolean()),setOf("script"),probe=false),
+            tool(l,"rollback_hotfix",t("回滚到上一段热更新脚本；没有上一段时停用热更新。","Roll back to the previous hotfix script, or disable hotfixes when none exists.","回滾到上一段熱更新指令碼；沒有上一段時停用熱更新。"),emptyMap(),emptyList(),probe=false),
+            tool(l,"get_hotfix_status",t("查看热更新是否生效、脚本哈希、注册的工具和最近错误。","Read whether a hotfix is active, its hash, registered tools and last error.","查看熱更新是否生效、指令碼雜湊、註冊的工具和最近錯誤。"),emptyMap(),emptyList(),readOnly=true,probe=false)
         ).onEach { spec ->
             if(spec.name=="node_action") spec.schema.put("oneOf",JSONArray(listOf(
                 JSONObject().put("required",JSONArray(listOf("node_id"))).put("not",JSONObject().put("required",JSONArray(listOf("selector")))),
@@ -100,6 +113,21 @@ class McpToolRegistry(private val sessions: VirtualScreenSessionManager,
                 spec.schema.put("allOf",JSONArray(branches))
             }
         }
+        val screenId = string().put("description", t("目标虚拟屏；省略时使用当前活动屏。","Target screen; omit to use the active screen.","目標虛擬螢幕；省略時使用目前活動螢幕。"))
+        val screenScoped = setOf("configure_screen","close_screen","launch_app","observe","tap_at","long_press_at","swipe_path","scroll_at","input_text","node_action","press_key","wait")
+        base.forEach { spec -> if (spec.name in screenScoped) spec.schema.getJSONObject("properties").put("screen_id", screenId) }
+        val custom = hotfix?.tools().orEmpty().mapNotNull { spec ->
+            if (base.any { it.name == spec.name }) null else runCatching {
+                val schema = JSONObject(spec.schemaJson)
+                require(schema.optString("type") == "object") { "INVALID_HOTFIX_SCHEMA" }
+                val properties = schema.optJSONObject("properties") ?: JSONObject().also { schema.put("properties", it) }
+                properties.put("purpose", string(300).put("minLength",1))
+                val required = schema.optJSONArray("required") ?: JSONArray().also { schema.put("required", it) }
+                if ((0 until required.length()).none { required.getString(it) == "purpose" }) required.put("purpose")
+                McpTool(spec.name, spec.description + " " + t("每次调用必须填写 purpose。","Every call requires purpose.","每次呼叫必須填寫 purpose。"), schema, probe = false)
+            }.getOrNull()
+        }
+        return base + custom
     }
     suspend fun call(name: String,args: JSONObject,owner: String,requestId: String = UUID.randomUUID().toString()): JSONObject {
         val l=language()
@@ -119,7 +147,12 @@ class McpToolRegistry(private val sessions: VirtualScreenSessionManager,
                 if(previous?.phase != "running" || (previous.owner == owner && name !in setOf("get_status","get_request_receipt"))) activity else previous
             }
             val token=args.optString("lease_token"); val observation=args.optString("observation_id")
-            val result=when(name) {
+            val screenId=args.optString("screen_id").takeIf { it.isNotBlank() }
+            // A hotfix may replace a built-in call. Custom tools are dispatched only when
+            // no built-in shares their name, so a repair cannot silently shadow core tools.
+            val handled=hotfix?.beforeTool(name,args)
+            val custom=if(handled==null && hotfix?.isCustomTool(name)==true) hotfix.callCustom(name,args) else null
+            val result0=handled ?: custom ?: when(name) {
                 "acquire_control" -> leaseResult(sessions.acquireLease(owner))
                 "release_control" -> when(val decision=sessions.releaseLease(owner,token)) {
                     is LeaseDecision.Granted -> OperationEnvelope.success("released" to true)
@@ -134,21 +167,31 @@ class McpToolRegistry(private val sessions: VirtualScreenSessionManager,
                     val controller=sessions.leaseStatus(); val state=sessions.state.value; val c=state.capabilities
                     OperationEnvelope(true,sessionId=state.sessionId,values=mapOf("backend" to state.backend.wireName,"status" to state.status.name.lowercase(),"display_id" to state.displayId,
                         "controller" to controller?.owner,"preview_status" to state.previewStatus.name.lowercase(),"lease_remaining_ms" to controller?.let { (it.expiresAtMillis-System.nanoTime()/1000000).coerceAtLeast(0) },
-                        "capabilities" to mapOf("display" to c.displayCreation.name,"capture" to c.frameCapture.name,"input" to c.inputInjection.name,"nodes" to c.accessibilityNodes.name,"screen_off" to c.screenOff.name),"error_code" to state.errorCode))
+                        "capabilities" to mapOf("display" to c.displayCreation.name,"capture" to c.frameCapture.name,"input" to c.inputInjection.name,"nodes" to c.accessibilityNodes.name,"screen_off" to c.screenOff.name),"error_code" to state.errorCode,
+                        "screens" to sessions.summaries(),"active_screen_id" to state.activeScreenId,"screen_limit" to RuntimePolicies.maxScreens))
                 }
                 "get_request_receipt" -> {
                     val receipt=receipts.get(owner,args.getString("request_id"))
                     OperationEnvelope.success("receipt" to receipt,"receipt_found" to (receipt!=null))
                 }
-                "create_screen" -> sessions.create(owner,token,config(args))
-                "configure_screen" -> {
-                    check(sessions.state.value.displayId != null) { "NO_VIRTUAL_SCREEN" }
-                    withPostObservation(owner,token,sessions.configure(owner,token,config(args)),args.optString("observe_after",defaultOperationObservation))
+                "create_screen" -> sessions.create(owner,token,config(args,null),args.optString("label").takeIf(String::isNotBlank))
+                "configure_screen" -> withPostObservation(owner,token,
+                    sessions.configure(owner,token,config(args,screenId),screenId),
+                    args.optString("observe_after",defaultOperationObservation),screenId)
+                "close_screen" -> sessions.close(owner,token,screenId)
+                "close_all_screens" -> sessions.closeAll(owner,token)
+                "list_screens" -> {
+                    check(sessions.touchLease(owner,token) is LeaseDecision.Granted) { "LEASE_REQUIRED" }
+                    OperationEnvelope.success("screens" to sessions.summaries(),"active_screen_id" to sessions.state.value.activeScreenId,
+                        "screen_limit" to RuntimePolicies.maxScreens,"screen_count" to sessions.state.value.screens.size)
                 }
-                "close_screen" -> sessions.close(owner,token)
-                    "launch_app" -> withPostObservation(owner,token,
-                        sessions.launch(owner,token,args.getString("component"),args.optString("uri").takeIf(String::isNotBlank),purpose,clientName(owner)),
-                        args.optString("observe_after",defaultOperationObservation))
+                "select_screen" -> {
+                    check(sessions.touchLease(owner,token) is LeaseDecision.Granted) { "LEASE_REQUIRED" }
+                    sessions.selectScreen(args.getString("screen_id"))
+                }
+                "launch_app" -> withPostObservation(owner,token,
+                    sessions.launch(owner,token,args.getString("component"),args.optString("uri").takeIf(String::isNotBlank),purpose,clientName(owner),screenId),
+                    args.optString("observe_after",defaultOperationObservation),screenId)
                 "list_apps" -> {
                     check(sessions.touchLease(owner,token) is LeaseDecision.Granted) { "LEASE_REQUIRED" }
                     val query=args.optString("query")
@@ -158,22 +201,37 @@ class McpToolRegistry(private val sessions: VirtualScreenSessionManager,
                     args.has("mode") -> args.getString("mode")
                     args.has("include_nodes") -> if(args.getBoolean("include_nodes")) "both" else "screenshot"
                     else -> "tree"
-                },args.optString("format","compact"))
-                "wait" -> waitFor(owner,token,args)
+                },args.optString("format","compact"),screenId)
+                "wait" -> waitFor(owner,token,args,screenId)
+                "get_runtime_diagnostics" -> runtimeDiagnostics(args.optInt("log_limit",30))
+                "read_logs" -> readLogs(args.optInt("limit",50),args.optString("category").takeIf(String::isNotBlank))
+                "get_hotfix_status" -> OperationEnvelope.success("hotfix" to (hotfix?.statusMap() ?: mapOf("available" to false,"active" to false,"error" to "HOTFIX_UNAVAILABLE")))
+                "apply_hotfix" -> hotfix?.apply(args.getString("script"),args.optString("name").takeIf(String::isNotBlank),
+                        args.optString("description").takeIf(String::isNotBlank),args.optBoolean("dry_run"))
+                        ?.fold({ status -> OperationEnvelope.success("hotfix" to mapOf("available" to status.available,"active" to status.active,
+                            "name" to status.name,"sha256" to status.sha256,"tools" to status.tools,"hooks" to status.hooks)) },
+                            { failure -> OperationEnvelope.failure(failure.message?.takeIf { it.matches(Regex("[A-Z0-9_]+")) } ?: "HOTFIX_APPLY_FAILED",
+                                values=mapOf("message" to failure.message.orEmpty().take(300))) })
+                    ?: OperationEnvelope.failure("HOTFIX_UNAVAILABLE")
+                "rollback_hotfix" -> hotfix?.rollback()
+                        ?.fold({ status -> OperationEnvelope.success("hotfix" to mapOf("active" to status.active,"name" to status.name,"error" to status.error)) },
+                            { failure -> OperationEnvelope.failure("HOTFIX_ROLLBACK_FAILED",values=mapOf("message" to failure.message.orEmpty().take(300))) })
+                    ?: OperationEnvelope.failure("HOTFIX_UNAVAILABLE")
                 else -> {
                     val operationArgs=JSONObject(args.toString())
                     if(name=="node_action" && args.has("selector")) {
-                        val snapshot=sessions.nodes(owner,token,observation).getOrThrow()
+                        val snapshot=sessions.nodes(owner,token,observation,screenId).getOrThrow()
                         val matches=snapshot.nodes.filter { matches(it,args.getJSONObject("selector")) }
                         check(matches.isNotEmpty()) { "NODE_NOT_FOUND" }
                         check(matches.size==1 && !snapshot.truncated) { "AMBIGUOUS_NODE" }
                         operationArgs.put("node_id",matches.single().id)
                     }
-                    val action=sessions.operate(owner,token,observation,operation(name,operationArgs))
+                    val action=sessions.operate(owner,token,observation,operation(name,operationArgs),screenId)
                     val outcome=action.copy(values=action.values+mapOf("execution_status" to if(action.ok) "accepted" else if(action.code in setOf("UI_INPUT_TIMEOUT","UI_MANUAL_CONTROL","INPUT_DISPATCH_UNCONFIRMED")) "unknown" else "rejected","effect_status" to if(action.values["verified"]==true) "verified" else "unconfirmed","requires_observation" to true))
-                    withPostObservation(owner,token,outcome,args.optString("observe_after",defaultOperationObservation))
+                    withPostObservation(owner,token,outcome,args.optString("observe_after",defaultOperationObservation),screenId)
                 }
             }
+            val result=hotfix?.afterTool(name,args,result0) ?: result0
             complete(activity,if(result.ok) "completed" else "failed",result.code)
             receipts.record(owner,requestId,mapOf("tool" to name,"phase" to if(result.ok) "completed" else "failed","ok" to result.ok,"code" to result.code,"session_id" to result.sessionId)+
                 result.values.filterKeys { it in setOf("execution_status","effect_status","observation_status","observation_error","observation_id","requires_observation") })
@@ -194,10 +252,10 @@ class McpToolRegistry(private val sessions: VirtualScreenSessionManager,
             (query.isBlank() || it.label.contains(query, true) || it.packageName.contains(query, true)) }
         .map { mapOf("label" to it.label, "package" to it.packageName, "component" to it.component) }
 
-    private suspend fun observe(owner: String,token: String,mode: String,format: String = "compact"): OperationEnvelope {
-        val frame=sessions.observe(owner,token,captureFrame=mode!="tree").getOrElse { failure ->
+    private suspend fun observe(owner: String,token: String,mode: String,format: String = "compact",screenId: String? = null): OperationEnvelope {
+        val frame=sessions.observe(owner,token,captureFrame=mode!="tree",screenId=screenId).getOrElse { failure ->
             if (failure.code() !in setOf("NO_RUNNING_APP", "NO_VIRTUAL_SCREEN")) throw failure
-            val hasDisplay = sessions.state.value.displayId != null
+            val hasDisplay = sessions.state.value.screens.any { screenId == null || it.id == screenId }
             return OperationEnvelope.failure("NO_RUNNING_APP", sessions.state.value.sessionId,
                 "application_running" to false, "nodes" to emptyList<Any>(), "windows" to emptyList<Any>(),
                 "applications" to launchableApplications(), "requires_launch" to true,
@@ -206,18 +264,18 @@ class McpToolRegistry(private val sessions: VirtualScreenSessionManager,
         }
         if(mode=="screenshot") return frame
         val observationId = frame.values.getValue("observation_id") as String
-        var nodes = sessions.nodes(owner, token, observationId)
+        var nodes = sessions.nodes(owner, token, observationId, screenId)
         repeat(3) {
             if (nodes.exceptionOrNull()?.code() in setOf("NODE_WINDOW_NOT_READY", "ACCESSIBILITY_NODES_UNAVAILABLE")) {
                 delay(150)
-                nodes = sessions.nodes(owner, token, observationId)
+                nodes = sessions.nodes(owner, token, observationId, screenId)
             }
         }
         if(mode=="tree") nodes.getOrThrow()
         return frame.copy(values=frame.values+nodes.fold({ snapshot -> nodeValues(snapshot,format) },{ failure ->
             mapOf("nodes" to emptyList<Any>(),"nodes_error" to failure.code(),"nodes_message" to localizedError(language(),failure.code())) }))
     }
-    private suspend fun withPostObservation(owner: String,token: String,result: OperationEnvelope,mode: String): OperationEnvelope {
+    private suspend fun withPostObservation(owner: String,token: String,result: OperationEnvelope,mode: String,screenId: String? = null): OperationEnvelope {
         if(!result.ok) return result
         if(mode=="none") {
             return if(result.values.containsKey("requires_observation")) result
@@ -225,7 +283,7 @@ class McpToolRegistry(private val sessions: VirtualScreenSessionManager,
         }
         // Never replay an accepted input if the subsequent observation fails.
         return try {
-            val next=observe(owner,token,mode,"compact")
+            val next=observe(owner,token,mode,"compact",screenId)
             if (next.ok) result.copy(values=result.values+next.values+mapOf("observation_status" to "available","requires_observation" to false))
             else result.copy(values=result.values+next.values+mapOf("observation_status" to "failed",
                 "observation_error" to next.code, "observation_message" to localizedError(language(), next.code ?: "BACKEND_OPERATION_FAILED"),
@@ -239,20 +297,20 @@ class McpToolRegistry(private val sessions: VirtualScreenSessionManager,
         (!s.has("description") || n.contentDescription==s.getString("description")) &&
         (!s.has("class") || n.className==s.getString("class"))
     private fun nodeValues(n: NodeSnapshot,format: String = "compact"): Map<String,Any?> = NodeTreeFormatter.values(n,format)
-    private suspend fun waitFor(owner: String,token: String,a: JSONObject): OperationEnvelope {
+    private suspend fun waitFor(owner: String,token: String,a: JSONObject,screenId: String? = null): OperationEnvelope {
         val condition=a.optString("condition","delay")
         if(condition == "frame_changed") require(a.optString("fingerprint").isNotBlank()) { "FINGERPRINT_REQUIRED" }
         if(condition == "node_text") require(a.optString("text").isNotBlank()) { "TEXT_REQUIRED" }
         val timeout=a.optLong("timeout_ms",1000); val deadline=System.nanoTime()/1000000+timeout
         if(condition == "delay") {
             delay(timeout)
-            val observed = observe(owner,token,"tree")
+            val observed = observe(owner,token,"tree",screenId=screenId)
             if (!observed.ok) return observed.copy(values = observed.values + ("condition_matched" to false))
             return observed.copy(values=observed.values+("condition_matched" to true))
         }
         var previous: String?=null; var stableSince=System.nanoTime()/1000000
         while(true) {
-            val observed=try { observe(owner,token,if(condition in setOf("frame_changed","ui_stable")) "screenshot" else "tree") }
+            val observed=try { observe(owner,token,if(condition in setOf("frame_changed","ui_stable")) "screenshot" else "tree",screenId=screenId) }
                 catch(c: CancellationException) { throw c }
                 catch(e: Exception) {
                     if(e.code() !in setOf("ACCESSIBILITY_NODES_UNAVAILABLE","NODE_WINDOW_NOT_READY","DISPLAY_FRAME_PENDING") || System.nanoTime()/1000000>=deadline) throw e
@@ -269,7 +327,7 @@ class McpToolRegistry(private val sessions: VirtualScreenSessionManager,
                 }
                 "app_foreground" -> observed.values["package"]==a.getString("package")
                 else -> {
-                    val snapshot=sessions.nodes(owner,token,observed.values.getValue("observation_id") as String).getOrThrow()
+                    val snapshot=sessions.nodes(owner,token,observed.values.getValue("observation_id") as String,screenId).getOrThrow()
                     if(condition=="node_text") snapshot.nodes.any { it.visible && (it.text?.contains(a.getString("text"),ignoreCase=!a.optBoolean("case_sensitive"))==true || it.contentDescription?.contains(a.getString("text"),ignoreCase=!a.optBoolean("case_sensitive"))==true) }
                     else {
                         check(!snapshot.truncated) { "NODE_TREE_TRUNCATED" }
@@ -283,8 +341,40 @@ class McpToolRegistry(private val sessions: VirtualScreenSessionManager,
             delay(250)
         }
     }
-    private fun config(a: JSONObject): VirtualScreenConfig {
-        val c=if(sessions.state.value.displayId==null) sessions.defaultDisplayConfig else sessions.state.value.config
+    private fun runtimeDiagnostics(logLimit: Int): OperationEnvelope {
+        val state=sessions.state.value
+        val caps=state.capabilities
+        val logs=activityLog?.entries?.value.orEmpty().takeLast(logLimit.coerceIn(0,80)).map { it.text() }
+        return OperationEnvelope.success(
+            "app" to mapOf("version" to BuildConfig.VERSION_NAME,"version_code" to BuildConfig.VERSION_CODE,
+                "build_type" to BuildConfig.BUILD_TYPE,"package" to BuildConfig.APPLICATION_ID,
+                "device" to (Build.MANUFACTURER + " " + Build.MODEL),"android" to Build.VERSION.RELEASE,"api" to Build.VERSION.SDK_INT),
+            "backend" to state.backend.wireName,"status" to state.status.name.lowercase(),
+            "active_screen_id" to state.activeScreenId,"error_code" to state.errorCode,
+            "capabilities" to mapOf("display" to caps.displayCreation.name,"capture" to caps.frameCapture.name,
+                "input" to caps.inputInjection.name,"nodes" to caps.accessibilityNodes.name,"screen_off" to caps.screenOff.name),
+            "screens" to sessions.summaries(),
+            "hotfix" to (hotfix?.statusMap() ?: mapOf("available" to false,"active" to false,"error" to "HOTFIX_UNAVAILABLE")),
+            "log_write_error" to (activityLog?.writeError?.value ?: false),
+            "logs" to logs,
+        )
+    }
+
+    private fun readLogs(limit: Int, category: String?): OperationEnvelope {
+        val entries=activityLog?.entries?.value.orEmpty()
+            .filter { category == null || it.category == category }
+            .takeLast(limit.coerceIn(1,100))
+        return OperationEnvelope.success("count" to entries.size,
+            "logs" to entries.map { mapOf("time" to it.time,"category" to it.category,"operation" to it.operation,
+                "status" to it.status,"detail" to it.detail) })
+    }
+
+    private fun config(a: JSONObject,screenId: String? = null): VirtualScreenConfig {
+        val c=when {
+            screenId != null -> sessions.screenConfig(screenId)
+            sessions.state.value.displayId==null -> sessions.defaultDisplayConfig
+            else -> sessions.state.value.config
+        }
         val width=a.optInt("width",if(a.has("height")) (c.width.toDouble()*a.getInt("height")/c.height).toInt().coerceIn(320,4096) else c.width)
         val height=a.optInt("height",if(a.has("width")) (c.height.toDouble()*width/c.width).toInt().coerceIn(480,4096) else c.height)
         val density=a.optInt("density",(c.density.toDouble()*width/c.width).toInt().coerceIn(120,640))
@@ -353,13 +443,13 @@ class McpToolRegistry(private val sessions: VirtualScreenSessionManager,
         private fun conditional(field: String,value: String,required: List<String>,properties: Map<String,JSONObject> = emptyMap()) = JSONObject()
             .put("if",JSONObject().put("properties",JSONObject().put(field,JSONObject().put("const",value))).put("required",JSONArray(listOf(field))))
             .put("then",JSONObject().put("required",JSONArray(required)).put("properties",JSONObject(properties)))
-        private fun tool(l: UiLanguage,name: String,description: String,properties: Map<String,JSONObject> = emptyMap(),required: Collection<String> = emptyList(),readOnly: Boolean = false,branches: Map<String,Set<String>> = emptyMap()): McpTool {
+        private fun tool(l: UiLanguage,name: String,description: String,properties: Map<String,JSONObject> = emptyMap(),required: Collection<String> = emptyList(),readOnly: Boolean = false,branches: Map<String,Set<String>> = emptyMap(),probe: Boolean = true): McpTool {
             val language=l.text("简体中文","English","繁體中文")
             val purpose=string(300).put("minLength",1).put("description",l.text("用手机系统语言（$language）说明此操作要完成什么，不要包含凭据。","Explain the goal of this operation in the phone's system language ($language). Do not include credentials.","用手機系統語言（$language）說明此操作要完成什麼，不要包含憑證。"))
             val schema=JSONObject().put("type","object").put("properties",JSONObject(properties+("purpose" to purpose))).put("required",JSONArray(required+"purpose")).put("additionalProperties",false)
             if(branches.isNotEmpty()) schema.put("allOf",JSONArray(branches.map { (action,fields) -> JSONObject().put("if",JSONObject().put("properties",JSONObject().put("action",JSONObject().put("const",action))))
                 .put("then",JSONObject().put("required",JSONArray(fields.toList()))) }))
-            return McpTool(name,description+" "+l.text("每次调用必须填写 purpose。","Every call requires purpose.","每次呼叫必須填寫 purpose。"),schema,readOnly)
+            return McpTool(name,description+" "+l.text("每次调用必须填写 purpose。","Every call requires purpose.","每次呼叫必須填寫 purpose。"),schema,readOnly,probe)
         }
         private fun validate(schema: JSONObject,args: JSONObject) {
             val required=schema.getJSONArray("required"); repeat(required.length()) { require(args.has(required.getString(it))) { "MISSING_ARGUMENT" } }

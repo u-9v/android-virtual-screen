@@ -101,10 +101,27 @@ open class MainActivity : ComponentActivity() {
     private var remotePreview = false
     private var launchingPreview by mutableStateOf(false)
     private var approvalTarget by mutableStateOf<ApprovalTarget?>(null)
+    private var viewerScreenId by mutableStateOf<String?>(null)
+    private var viewerDisplayId by mutableStateOf<Int?>(null)
+    private val viewerMode: Boolean get() = viewerScreenId != null || viewerDisplayId != null || this is ViewerActivity
+    /** The launcher lists screens; ViewerActivity/PiP selects exactly one. */
+    private fun resolveViewerTarget() {
+        viewerScreenId?.let { id -> app.sessions.selectScreen(id) }
+        viewerDisplayId?.let { display ->
+            app.sessions.screenIdForDisplay(display)?.let { id ->
+                viewerScreenId = id
+                app.sessions.selectScreen(id)
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         prepareWindowTheme(app)
         super.onCreate(savedInstanceState); enableEdgeToEdge()
         approvalTarget = ApprovalTarget.from(intent)
+        viewerScreenId = intent.getStringExtra("screen_id")
+        viewerDisplayId = intent.getIntExtra("display_id", 0).takeIf { it > 0 }
+        resolveViewerTarget()
         pip = isInPictureInPictureMode
         remotePreview = savedInstanceState?.getBoolean("remote_preview") ?: (this is ViewerActivity && intent.getBooleanExtra("pip",false))
         launchingPreview = this is ViewerActivity && intent.getBooleanExtra("pip",false) && !pip && savedInstanceState==null
@@ -131,9 +148,98 @@ open class MainActivity : ComponentActivity() {
             } else if(!guideDone && this !is ViewerActivity && !pip) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
                 WindowAppearance(MaterialTheme.colorScheme.background)
                 SetupGuide(app,{ notifications.launch(Manifest.permission.POST_NOTIFICATIONS) }) {}
-            } else ViewerScreen(app,pip,{ notifications.launch(Manifest.permission.POST_NOTIFICATIONS) },{ enterPreviewPictureInPicture() },{ openSettings() },{ openSettings("MCP") },{ openSettings("BACKEND") },{ openSettings("LOGS") })
+            } else {
+                val state by app.sessions.state.collectAsState()
+                val server by app.mcp.flow.collectAsState()
+                val accessibilityConnected by ScreenAccessibilityService.connected.collectAsStateWithLifecycle()
+                var homeBusy by remember { mutableStateOf(false) }
+                var homeError by remember { mutableStateOf<String?>(null) }
+                val runHome: (suspend () -> Unit) -> Unit = { block ->
+                    lifecycleScope.launch {
+                        homeBusy = true
+                        try { app.runtimeWork { block() } }
+                        catch (c: CancellationException) { throw c }
+                        catch (e: Exception) { homeError = e.code() }
+                        finally { homeBusy = false }
+                    }
+                }
+                if (viewerMode) {
+                    ViewerScreen(app,pip,{ notifications.launch(Manifest.permission.POST_NOTIFICATIONS) },{ enterPreviewPictureInPicture() },{ openSettings() },{ openSettings("MCP") },{ openSettings("BACKEND") },{ openSettings("LOGS") })
+                } else if (state.screens.isEmpty()) {
+                    val settings by app.settings.flow.collectAsState()
+                    val tunnel by app.tunnels.flow.collectAsState()
+                    val connectionServer = if (server.running) server else server.copy(network = settings.mcpNetwork)
+                    val addresses = rememberMcpAddresses(connectionServer)
+                    val endpoint = connectionAddress(connectionServer, tunnel) { _, _ -> addresses }
+                    val mcpChanging by app.mcpChanging.collectAsState()
+                    val toggleMcp = rememberMcpToggle(app, notifications)
+                    Box(Modifier.fillMaxSize()) {
+                        McpHome(
+                            server = server, changing = mcpChanging, wanted = app.mcpWanted,
+                            address = endpoint ?: tailscaleAddressUnavailable(LocalLanguage.current),
+                            backend = state.backend,
+                            backendReady = state.capabilities.details in setOf("SHIZUKU_READY", "ROOT_READY") ||
+                                state.capabilities.displayCreation == CapabilityStatus.AVAILABLE,
+                            accessibilityConnected = accessibilityConnected, activityLog = app.activityLog,
+                            onToggle = toggleMcp, onConnect = { openSettings("MCP") }, onSettings = { openSettings() },
+                            onBackend = { openSettings("BACKEND") },
+                            onAccessibility = { enabled -> if (enabled) runHome { app.sessions.ensureAccessibility() }
+                                else ScreenAccessibilityService.current?.disableSelf() },
+                            onLogs = { openSettings("LOGS") },
+                            onCopy = { copyMcpConnection(app, LocalLanguage.current) },
+                            onCopyAddress = { copyMcpConnection(app, LocalLanguage.current, addressOnly = true) },
+                            error = homeError?.let { localizedError(LocalLanguage.current, it) }
+                                ?: (server.lastError ?: state.errorCode)?.let { localizedError(LocalLanguage.current, it) },
+                        )
+                        ExtendedFloatingActionButton(
+                            onClick = { homeError = null; runHome {
+                                val lease = app.sessions.phoneTakeover()
+                                val created = app.sessions.create(lease.owner, lease.token)
+                                val id = created.values["screen_id"] as? String
+                                if (!created.ok || id == null) throw IllegalStateException(created.code ?: "SCREEN_CREATE_FAILED")
+                                withContext(Dispatchers.Main) { openViewer(id) }
+                            } },
+                            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp),
+                            icon = { Icon(Icons.Default.Add, null) },
+                            text = { Text(LocalLanguage.current.text("新建虚拟屏", "New screen", "新增虛擬螢幕")) },
+                        )
+                    }
+                } else {
+                    ScreensHome(
+                        app = app, state = state, server = server,
+                        backendReady = state.capabilities.details in setOf("SHIZUKU_READY", "ROOT_READY") ||
+                            state.capabilities.displayCreation == CapabilityStatus.AVAILABLE,
+                        accessibilityConnected = accessibilityConnected, busy = homeBusy,
+                        error = homeError?.let { localizedError(LocalLanguage.current, it) }
+                            ?: (server.lastError ?: state.errorCode)?.let { localizedError(LocalLanguage.current, it) },
+                        onOpen = ::openViewer,
+                        onCreate = { homeError = null; runHome {
+                            val lease = app.sessions.phoneTakeover()
+                            val created = app.sessions.create(lease.owner, lease.token)
+                            val id = created.values["screen_id"] as? String
+                            if (!created.ok || id == null) throw IllegalStateException(created.code ?: "SCREEN_CREATE_FAILED")
+                            withContext(Dispatchers.Main) { openViewer(id) }
+                        } },
+                        onClose = { id -> homeError = null; runHome {
+                            val lease = app.sessions.phoneTakeover()
+                            val closed = app.sessions.close(lease.owner, lease.token, id)
+                            if (!closed.ok) throw IllegalStateException(closed.code ?: "SCREEN_CLOSE_FAILED")
+                        } },
+                        onCloseAll = { homeError = null; runHome {
+                            val lease = app.sessions.phoneTakeover()
+                            val closed = app.sessions.closeAll(lease.owner, lease.token)
+                            if (!closed.ok) throw IllegalStateException(closed.code ?: "SCREEN_CLOSE_FAILED")
+                        } },
+                        onSettings = { openSettings() }, onBackend = { openSettings("BACKEND") },
+                        onAccessibility = { enabled -> if (enabled) runHome { app.sessions.ensureAccessibility() }
+                            else ScreenAccessibilityService.current?.disableSelf() },
+                        onMcp = { openSettings("MCP") },
+                    )
+                }
+            }
         } }
         lifecycleScope.launch { app.sessions.state.map { Triple(it.displayId,it.frame?.width,it.frame?.height) }.distinctUntilChanged().collect { geometry ->
+            if (!viewerMode) return@collect
             if(geometry.first==null) endPhoneSession()
             else if(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && hasWindowFocus()) beginPhoneSession()
             if(this@MainActivity is ViewerActivity && geometry.first==null) finish()
@@ -156,7 +262,7 @@ open class MainActivity : ComponentActivity() {
         super.onResume()
         if(app.mcpWanted && !app.mcp.state().running) { foreground(app); app.restoreMcp() }
         if(launchingPreview && !pip) requestPreviewPictureInPicture()
-        if(approvalTarget == null && !pip && !launchingPreview && !previewDismissed && app.sessions.state.value.displayId!=null) {
+        if(viewerMode && approvalTarget == null && !pip && !launchingPreview && !previewDismissed && app.sessions.state.value.displayId!=null) {
             openingSettings = false
             if(this !is ViewerActivity) ViewerActivity.dismissPreview()
             beginPhoneSession()
@@ -173,15 +279,15 @@ open class MainActivity : ComponentActivity() {
         if(pip) {
             endPhoneSession()
         }
-        else if(!isFinishing && !previewDismissed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && hasWindowFocus() && app.sessions.state.value.displayId!=null) { beginPhoneSession() }
+        else if(viewerMode && !isFinishing && !previewDismissed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && hasWindowFocus() && app.sessions.state.value.displayId!=null) { beginPhoneSession() }
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if(hasFocus && !isInPictureInPictureMode && !launchingPreview && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && app.sessions.state.value.displayId!=null) beginPhoneSession()
+        if(viewerMode && hasFocus && !isInPictureInPictureMode && !launchingPreview && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && app.sessions.state.value.displayId!=null) beginPhoneSession()
     }
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if(approvalTarget == null && !previewDismissed && !pip && !launchingPreview && !openingSettings && app.settings.flow.value.pipEnabled && app.sessions.state.value.displayId!=null) {
+        if(viewerMode && approvalTarget == null && !previewDismissed && !pip && !launchingPreview && !openingSettings && app.settings.flow.value.pipEnabled && app.sessions.state.value.displayId!=null) {
             enterPreviewPictureInPicture()
         }
     }
@@ -201,6 +307,13 @@ open class MainActivity : ComponentActivity() {
         setIntent(intent)
         approvalTarget = ApprovalTarget.from(intent)
         previewDismissed = approvalTarget != null
+        val incomingScreen = intent.getStringExtra("screen_id")
+        val incomingDisplay = intent.getIntExtra("display_id", 0).takeIf { it > 0 }
+        if (incomingScreen != null || incomingDisplay != null) {
+            viewerScreenId = incomingScreen
+            viewerDisplayId = incomingDisplay
+            resolveViewerTarget()
+        }
         launchingPreview = false
         window.decorView.alpha = 1f
         val requestPreview=intent.getBooleanExtra("pip",false)
@@ -216,11 +329,11 @@ open class MainActivity : ComponentActivity() {
         val state=app.sessions.state.value
         val ratio=(state.frame?.let { it.width.toFloat()/it.height } ?: state.config.width.toFloat()/state.config.height).coerceIn(0.42f,2.38f)
         return PictureInPictureParams.Builder().setAspectRatio(Rational((ratio*1000).roundToInt(),1000))
-            .setSourceRectHint(android.graphics.Rect(0,0,window.decorView.width,window.decorView.height)).setAutoEnterEnabled(approvalTarget == null && app.settings.flow.value.pipEnabled && state.displayId!=null && !openingSettings && !previewDismissed).setSeamlessResizeEnabled(true).build()
+            .setSourceRectHint(android.graphics.Rect(0,0,window.decorView.width,window.decorView.height)).setAutoEnterEnabled(viewerMode && approvalTarget == null && app.settings.flow.value.pipEnabled && state.displayId!=null && !openingSettings && !previewDismissed).setSeamlessResizeEnabled(true).build()
     }
     fun enterPreviewPictureInPicture(): Boolean = requestPreviewPictureInPicture()
     private fun requestPreviewPictureInPicture(): Boolean {
-        if(isFinishing || pip) return pip
+        if(!viewerMode || isFinishing || pip) return pip
         if(app.sessions.state.value.displayId==null || !app.settings.flow.value.pipEnabled) {
             revealPreviewWindow()
             return false
@@ -239,6 +352,10 @@ open class MainActivity : ComponentActivity() {
         launchingPreview=false
         window.decorView.alpha=1f
     }
+    private fun openViewer(screenId: String) {
+        startActivity(Intent(this, ViewerActivity::class.java).putExtra("screen_id", screenId))
+    }
+
     private fun openSettings(page: String = "HOME") {
         openingSettings = true
         setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(false).build())
@@ -249,7 +366,7 @@ open class MainActivity : ComponentActivity() {
         }
     }
     private fun beginPhoneSession() {
-        if(approvalTarget != null || pip || previewDismissed || launchingPreview) return
+        if(!viewerMode || approvalTarget != null || pip || previewDismissed || launchingPreview) return
         remotePreview=false
         app.sessions.beginPhoneSession(phoneViewer)
     }
@@ -373,7 +490,7 @@ internal suspend fun phoneInput(app: VirtualScreenApplication,operation: Backend
                 error=code
             } }
             val frame=state.frame
-            renderer.setTarget(state.sessionId,app.sessions.liveChannel,LiveGeometry(frame?.width ?: state.config.width,frame?.height ?: state.config.height,state.frameRotation),frame)
+            renderer.setTarget(state.sessionId,app.sessions.liveChannel(state.sessionId),LiveGeometry(frame?.width ?: state.config.width,frame?.height ?: state.config.height,state.frameRotation),frame)
         }) else {
             McpHome(
                 server = server,
@@ -399,6 +516,10 @@ internal suspend fun phoneInput(app: VirtualScreenApplication,operation: Backend
                 error = (server.lastError ?: state.errorCode)?.let { localizedError(l, it) },
             )
         }
+        if(state.displayId!=null && !pip) IconButton(
+            onClick = { (context as? android.app.Activity)?.finish() },
+            modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp),
+        ) { Icon(Icons.Default.GridView, l.text("返回虚拟屏列表", "Back to screen list", "返回虛擬螢幕清單")) }
         if(state.displayId!=null) FloatingControls(state,server.running,expanded,{ expanded=it },tool?.purpose,tool?.phase,live,pip,settings.pipEnabled,
             onSettings=onSettings,onKeyboard={ expanded=false; keyboard=true },onApps={ task { applications=app.sessions.discoverApplications(includeIcons=true).filter { it.exported && it.packageName!=app.packageName }; chooseApp=true }; expanded=false },
             onPip={ expanded=false; onPip() }, onEnd={
@@ -406,10 +527,7 @@ internal suspend fun phoneInput(app: VirtualScreenApplication,operation: Backend
                 expanded=false; keyboard=false; chooseApp=false; error=null
                 task {
                     app.sessions.closeFromPhone(session)
-                    withContext(Dispatchers.Main) {
-                        context.startActivity(Intent(context, MainActivity::class.java)
-                            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
-                    }
+                    withContext(Dispatchers.Main) { (context as? android.app.Activity)?.finish() }
                 }
             })
         if(state.errorCode=="APP_MOVED_TO_PHONE") Card(Modifier.align(Alignment.Center).padding(16.dp)) {

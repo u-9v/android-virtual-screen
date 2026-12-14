@@ -129,6 +129,8 @@ class VirtualScreenApplication : Application() {
         private set
     lateinit var sessions: VirtualScreenSessionManager
         private set
+    lateinit var hotfix: HotfixManager
+        private set
     lateinit var mcp: McpServerController
         private set
     lateinit var tunnels: TunnelManager
@@ -145,8 +147,12 @@ class VirtualScreenApplication : Application() {
         settings = io.github.lejw0925.virtualscreen.core.AppSettings(this)
         sessions = VirtualScreenSessionManager(this,configuredDisplay={ settings.configForViewer() }, log=activityLog,
             autoApproveRestart={ settings.flow.value.autoApproveRestart })
-        mcp = McpServerController(this, sessions, log=activityLog)
+        hotfix = HotfixManager(this, activityLog) { org.json.JSONArray(sessions.summaries()).toString() }
+        hotfix.initialize()
+        mcp = McpServerController(this, sessions, log=activityLog, hotfix=hotfix)
         runtimeScope.launch { runCatching { mcp.warmToken() }.onFailure { activityLog.failure("mcp_token", it) } }
+        // A hotfix that kills the process before this point is quarantined on the next boot.
+        runtimeScope.launch { delay(15_000); hotfix.markBootSuccessful() }
         tunnels = TunnelManager(this, log=activityLog)
         rikka.shizuku.Shizuku.addRequestPermissionResultListener { requestCode, result ->
             if (requestCode == 8732) activityLog.runtime("shizuku_permission",
@@ -163,11 +169,12 @@ class VirtualScreenApplication : Application() {
         val tunnel = tunnels.state()
         appendLine("Virtual Screen diagnostic report · ${java.time.Instant.now()}")
         appendLine(RuntimeDiagnostics.environment(this@VirtualScreenApplication))
-        appendLine("backend=${screen.backend}; state=${screen.status}; display=${screen.displayId}; error=${screen.errorCode}")
+        appendLine("backend=${screen.backend}; state=${screen.status}; display=${screen.displayId}; screens=${screen.screens.size}; error=${screen.errorCode}")
         appendLine("display_config=${screen.config.width}x${screen.config.height}@${screen.config.density}; preview=${screen.previewStatus}")
         appendLine("capabilities: display=${screen.capabilities.displayCreation}; capture=${screen.capabilities.frameCapture}; input=${screen.capabilities.inputInjection}; nodes=${screen.capabilities.accessibilityNodes}")
         appendLine("mcp_wanted=$mcpWanted; mcp_running=${server.running}; mcp_error=${server.lastError}; clients=${server.sessionCount}")
         appendLine("tunnel=${tunnel.mode}; phase=${tunnel.phase}; tunnel_error=${tunnel.errorCode}")
+        appendLine("hotfix=${hotfix.status.value.active}; tools=${hotfix.status.value.tools.joinToString(",")}; error=${hotfix.status.value.error}")
         appendLine("uptime_ms=${android.os.SystemClock.uptimeMillis()}; log_storage_error=${activityLog.writeError.value}")
         appendLine()
         entries.forEach { appendLine(it.text()) }
