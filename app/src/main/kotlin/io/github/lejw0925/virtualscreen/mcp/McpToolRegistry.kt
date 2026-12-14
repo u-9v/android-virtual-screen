@@ -471,11 +471,32 @@ class McpToolRegistry(private val sessions: VirtualScreenSessionManager,
                 require(if(v is Number && forbidden is Number) v.toDouble()!=forbidden.toDouble() else v!=forbidden) { "INVALID_ARGUMENT" }
             }
             when(s.getString("type")) {
-                "string" -> require(v is String && v.length in s.optInt("minLength",0)..s.getInt("maxLength") && '\u0000' !in v && (!s.has("enum") || (0 until s.getJSONArray("enum").length()).any { s.getJSONArray("enum").getString(it)==v })) { "INVALID_ARGUMENT" }
-                "integer" -> require(v is Number && v.toDouble().isFinite() && v.toDouble()==v.toLong().toDouble() && v.toLong() in s.getLong("minimum")..s.getLong("maximum") && (!s.has("enum") || (0 until s.getJSONArray("enum").length()).any { s.getJSONArray("enum").getInt(it)==v.toInt() })) { "INVALID_ARGUMENT" }
+                "string" -> {
+                    val maxLength=s.optInt("maxLength",8192)
+                    require(maxLength in 0..1_000_000) { "INVALID_ARGUMENT" }
+                    require(v is String && v.length in s.optInt("minLength",0)..maxLength && '\u0000' !in v &&
+                        (!s.has("enum") || (0 until s.getJSONArray("enum").length()).any { s.getJSONArray("enum").getString(it)==v })) { "INVALID_ARGUMENT" }
+                }
+                "integer" -> {
+                    val minimum=s.optLong("minimum",Long.MIN_VALUE)
+                    val maximum=s.optLong("maximum",Long.MAX_VALUE)
+                    require(minimum<=maximum) { "INVALID_ARGUMENT" }
+                    require(v is Number && v.toDouble().isFinite() && v.toDouble()==v.toLong().toDouble() &&
+                        v.toLong() in minimum..maximum &&
+                        (!s.has("enum") || (0 until s.getJSONArray("enum").length()).any { s.getJSONArray("enum").getInt(it)==v.toInt() })) { "INVALID_ARGUMENT" }
+                }
                 "boolean" -> require(v is Boolean) { "INVALID_ARGUMENT" }
-                "object" -> { require(v is JSONObject && v.length()>=s.optInt("minProperties",0)) { "INVALID_ARGUMENT" }; val props=s.getJSONObject("properties"); v.keys().forEach { require(props.has(it)) { "UNKNOWN_ARGUMENT" }; validateValue(props.getJSONObject(it),v.get(it)) } }
-                "array" -> { require(v is JSONArray && v.length() in s.getInt("minItems")..s.getInt("maxItems")) { "INVALID_ARGUMENT" }; repeat(v.length()) { validateValue(s.getJSONObject("items"),v.get(it)) } }
+                "object" -> {
+                    require(v is JSONObject && v.length()>=s.optInt("minProperties",0)) { "INVALID_ARGUMENT" }
+                    val props=s.optJSONObject("properties") ?: JSONObject()
+                    v.keys().forEach { require(props.has(it)) { "UNKNOWN_ARGUMENT" }; validateValue(props.getJSONObject(it),v.get(it)) }
+                }
+                "array" -> {
+                    val minItems=s.optInt("minItems",0)
+                    val maxItems=s.optInt("maxItems",Int.MAX_VALUE)
+                    require(minItems<=maxItems && v is JSONArray && v.length() in minItems..maxItems) { "INVALID_ARGUMENT" }
+                    repeat(v.length()) { validateValue(s.getJSONObject("items"),v.get(it)) }
+                }
             }
         }
     }
