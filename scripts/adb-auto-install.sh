@@ -33,9 +33,10 @@ serial_args() {
 device_ready() {
   local out
   out=$(adb_cmd devices 2>/dev/null | awk 'NR>1 && $2=="device" {print $1}')
-  [ -n "$out" ] || return 1
-  # Package installer refuses while the phone is asleep/locked. Never wake the
-  # owner's display from here; wait for the unlock instead.
+  [ -n "$out" ]
+}
+
+device_unlocked() {
   adb_cmd shell dumpsys power 2>/dev/null | grep -q 'mWakefulness=Awake' || return 1
   ! adb_cmd shell dumpsys window 2>/dev/null | grep -q 'mDreamingLockscreen=true'
 }
@@ -52,7 +53,7 @@ install_once() {
     return 0
   fi
   if ! device_ready; then
-    log "no unlocked adb device; waiting for the owner to unlock"
+    log "no adb device; waiting"
     return 0
   fi
   url="https://github.com/$REPO/releases/download/ci-latest/$ASSET?t=$(date +%s)"
@@ -61,11 +62,19 @@ install_once() {
   curl -fL --retry 3 --connect-timeout 20 -o "$tmp.part" "$url"
   mv "$tmp.part" "$tmp"
   log "installing $tmp"
+  # The shell package-manager path installs without the visible installer dialog,
+  # so a locked phone can still receive CI builds. It never touches the owner's UI.
   # shellcheck disable=SC2046
-  if adb_cmd $(serial_args) install -r -d -g "$tmp" >>"$LOG" 2>&1; then
+  adb_cmd $(serial_args) push "$tmp" /data/local/tmp/avs-auto-install.apk >>"$LOG" 2>&1
+  # shellcheck disable=SC2046
+  if adb_cmd $(serial_args) shell cmd package install -r -d -g /data/local/tmp/avs-auto-install.apk >>"$LOG" 2>&1; then
     printf '%s' "$commit" >"$MARKER"
     log "installed commit $commit"
     # Keep only the current APK to bound disk use.
+    find "$STATE_DIR" -maxdepth 1 -name '*.apk' ! -name "$ASSET" -delete
+  elif device_unlocked && adb_cmd $(serial_args) install -r -d -g "$tmp" >>"$LOG" 2>&1; then
+    printf '%s' "$commit" >"$MARKER"
+    log "installed commit $commit (adb fallback)"
     find "$STATE_DIR" -maxdepth 1 -name '*.apk' ! -name "$ASSET" -delete
   else
     log "install failed; marker unchanged"
