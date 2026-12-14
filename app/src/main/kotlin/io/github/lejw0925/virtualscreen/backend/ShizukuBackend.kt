@@ -50,6 +50,9 @@ class ShizukuBackend(context: Context) : CommandBackend(context) {
     private var serviceArgs: Shizuku.UserServiceArgs? = null
     private var serviceConnection: ServiceConnection? = null
     private var stellarArgs: StellarServiceArgs? = null
+    // Each screen owns one UserService process. A shared suffix would make Shizuku
+    // route a second screen into the first screen's process.
+    private val serviceSuffix = "display-" + UUID.randomUUID().toString().take(8)
     override val kind = BackendKind.SHIZUKU
 
     private enum class Transport { SHIZUKU, STELLAR }

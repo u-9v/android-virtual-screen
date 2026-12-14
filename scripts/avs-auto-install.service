@@ -1,0 +1,17 @@
+[Unit]
+Description=Virtual Screen Multi ADB auto-installer
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# User unit: install under ~/.config/systemd/user and enable with `systemctl --user`.
+WorkingDirectory=%h/android-virtual-screen
+Environment=AVS_REPO=u-9v/android-virtual-screen
+Environment=AVS_INTERVAL=60
+ExecStart=/bin/bash %h/android-virtual-screen/scripts/adb-auto-install.sh
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=default.target

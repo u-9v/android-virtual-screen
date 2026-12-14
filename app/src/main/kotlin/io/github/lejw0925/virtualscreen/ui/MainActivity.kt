@@ -172,11 +172,12 @@ open class MainActivity : ComponentActivity() {
                     val addresses = rememberMcpAddresses(connectionServer)
                     val endpoint = connectionAddress(connectionServer, tunnel) { _, _ -> addresses }
                     val mcpChanging by app.mcpChanging.collectAsState()
-                    val toggleMcp = rememberMcpToggle(app, notifications)
+                    val language = LocalLanguage.current
+                    val toggleMcp = rememberMcpToggle(app) { notifications.launch(Manifest.permission.POST_NOTIFICATIONS) }
                     Box(Modifier.fillMaxSize()) {
                         McpHome(
                             server = server, changing = mcpChanging, wanted = app.mcpWanted,
-                            address = endpoint ?: tailscaleAddressUnavailable(LocalLanguage.current),
+                            address = endpoint ?: tailscaleAddressUnavailable(language),
                             backend = state.backend,
                             backendReady = state.capabilities.details in setOf("SHIZUKU_READY", "ROOT_READY") ||
                                 state.capabilities.displayCreation == CapabilityStatus.AVAILABLE,
@@ -186,10 +187,10 @@ open class MainActivity : ComponentActivity() {
                             onAccessibility = { enabled -> if (enabled) runHome { app.sessions.ensureAccessibility() }
                                 else ScreenAccessibilityService.current?.disableSelf() },
                             onLogs = { openSettings("LOGS") },
-                            onCopy = { copyMcpConnection(app, LocalLanguage.current) },
-                            onCopyAddress = { copyMcpConnection(app, LocalLanguage.current, addressOnly = true) },
-                            error = homeError?.let { localizedError(LocalLanguage.current, it) }
-                                ?: (server.lastError ?: state.errorCode)?.let { localizedError(LocalLanguage.current, it) },
+                            onCopy = { copyMcpConnection(app, language) },
+                            onCopyAddress = { copyMcpConnection(app, language, addressOnly = true) },
+                            error = homeError?.let { localizedError(language, it) }
+                                ?: (server.lastError ?: state.errorCode)?.let { localizedError(language, it) },
                         )
                         ExtendedFloatingActionButton(
                             onClick = { homeError = null; runHome {
@@ -201,17 +202,18 @@ open class MainActivity : ComponentActivity() {
                             } },
                             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp),
                             icon = { Icon(Icons.Default.Add, null) },
-                            text = { Text(LocalLanguage.current.text("新建虚拟屏", "New screen", "新增虛擬螢幕")) },
+                            text = { Text(language.text("新建虚拟屏", "New screen", "新增虛擬螢幕")) },
                         )
                     }
                 } else {
+                    val language = LocalLanguage.current
                     ScreensHome(
                         app = app, state = state, server = server,
                         backendReady = state.capabilities.details in setOf("SHIZUKU_READY", "ROOT_READY") ||
                             state.capabilities.displayCreation == CapabilityStatus.AVAILABLE,
                         accessibilityConnected = accessibilityConnected, busy = homeBusy,
-                        error = homeError?.let { localizedError(LocalLanguage.current, it) }
-                            ?: (server.lastError ?: state.errorCode)?.let { localizedError(LocalLanguage.current, it) },
+                        error = homeError?.let { localizedError(language, it) }
+                            ?: (server.lastError ?: state.errorCode)?.let { localizedError(language, it) },
                         onOpen = ::openViewer,
                         onCreate = { homeError = null; runHome {
                             val lease = app.sessions.phoneTakeover()

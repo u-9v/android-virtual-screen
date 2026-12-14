@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import io.github.lejw0925.virtualscreen.core.code
 import io.github.lejw0925.virtualscreen.core.ActivityLog
+import io.github.lejw0925.virtualscreen.core.HotfixManager
 import io.github.lejw0925.virtualscreen.core.ActivityLogEntry
 import io.github.lejw0925.virtualscreen.core.RuntimeDiagnostics
 import io.github.lejw0925.virtualscreen.core.failure

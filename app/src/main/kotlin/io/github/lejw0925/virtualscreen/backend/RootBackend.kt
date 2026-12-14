@@ -28,7 +28,14 @@ class RootBackend(context: Context) : CommandBackend(context) {
      * shipped by the emulator accepts `su 0 command`. Probe once and keep the
      * working form for the lifetime of this backend.
      */
-    @Volatile private var suMode: SuCommandMode? = null
+    private var suMode: SuCommandMode?
+        get() = sharedSuMode
+        set(value) { sharedSuMode = value }
+
+    private companion object {
+        // Multiple screens each own an app_process, but one su grant should serve all of them.
+        @Volatile private var sharedSuMode: SuCommandMode? = null
+    }
 
     override suspend fun probe(): BackendCapabilities = withContext(Dispatchers.IO) {
         // Noninteractive capability display only. A real probe is initiated by the user's authorize button.

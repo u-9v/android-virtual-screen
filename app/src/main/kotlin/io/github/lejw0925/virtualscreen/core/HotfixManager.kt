@@ -65,11 +65,11 @@ class HotfixManager(
         val hooks: MutableMap<String, Function>,
     )
 
-    private class HotfixTool(val spec: HotfixToolSpec, val handler: Function)
+    class HotfixTool(val spec: HotfixToolSpec, val handler: Function)
 
     private inner class GuardedFactory : ContextFactory() {
         override fun makeContext(): RhinoContext = object : RhinoContext() {
-            override fun observeInstructionCount(cx: RhinoContext, instructionCount: Int) {
+            override fun observeInstructionCount(instructionCount: Int) {
                 used += instructionCount
                 if (used > INSTRUCTION_LIMIT) throw EvaluatorException("HOTFIX_INSTRUCTION_LIMIT")
             }
@@ -79,7 +79,7 @@ class HotfixManager(
     private val factory = GuardedFactory()
     private var used = 0L
 
-    inner class HostApi private constructor(
+    inner class HostApi(
         private val tools: MutableMap<String, HotfixTool>,
         private val hooks: MutableMap<String, Function>,
     ) {
@@ -156,7 +156,7 @@ class HotfixManager(
             parseEnvelope(RhinoContext.toString(value))
         }.getOrElse { failure ->
             log.runtime("hotfix", "tool_failed", "$name: ${failure.message}")
-            OperationEnvelope.failure("HOTFIX_TOOL_FAILED", values = mapOf("message" to (failure.message ?: "").take(300)))
+            OperationEnvelope(false, "HOTFIX_TOOL_FAILED", values = mapOf("message" to (failure.message ?: "").take(300)))
         }
     }
 

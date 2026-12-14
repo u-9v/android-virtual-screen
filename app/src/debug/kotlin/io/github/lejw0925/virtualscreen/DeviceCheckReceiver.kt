@@ -130,7 +130,7 @@ class DeviceCheckReceiver: BroadcastReceiver() {
                         val created=app.sessions.create(lease.owner,lease.token,app.settings.configForViewer()).also { check(it.ok) { it.code ?: "CREATE_FAILED" } }
                         val launched=app.sessions.launch(lease.owner,lease.token,"io.github.lejw0925.virtualscreen.fixture/.FixtureActivity")
                         check(launched.ok) { launched.code ?: "LAUNCH_FAILED" }
-                        JSONObject().put("ok",true).put("backend",backend.name).put("display",app.sessions.state.value.displayId).put("bridge",app.sessions.liveChannel?.isAlive == true)
+                        JSONObject().put("ok",true).put("backend",backend.name).put("display",app.sessions.state.value.displayId).put("bridge",app.sessions.liveChannel()?.isAlive == true)
                     }
                     "close_preview" -> {
                         app.sessions.shutdown()

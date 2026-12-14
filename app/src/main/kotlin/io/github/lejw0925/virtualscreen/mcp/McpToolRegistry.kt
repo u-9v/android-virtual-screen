@@ -210,12 +210,12 @@ class McpToolRegistry(private val sessions: VirtualScreenSessionManager,
                         args.optString("description").takeIf(String::isNotBlank),args.optBoolean("dry_run"))
                         ?.fold({ status -> OperationEnvelope.success("hotfix" to mapOf("available" to status.available,"active" to status.active,
                             "name" to status.name,"sha256" to status.sha256,"tools" to status.tools,"hooks" to status.hooks)) },
-                            { failure -> OperationEnvelope.failure(failure.message?.takeIf { it.matches(Regex("[A-Z0-9_]+")) } ?: "HOTFIX_APPLY_FAILED",
+                            { failure -> OperationEnvelope(false, failure.message?.takeIf { it.matches(Regex("[A-Z0-9_]+")) } ?: "HOTFIX_APPLY_FAILED",
                                 values=mapOf("message" to failure.message.orEmpty().take(300))) })
                     ?: OperationEnvelope.failure("HOTFIX_UNAVAILABLE")
                 "rollback_hotfix" -> hotfix?.rollback()
                         ?.fold({ status -> OperationEnvelope.success("hotfix" to mapOf("active" to status.active,"name" to status.name,"error" to status.error)) },
-                            { failure -> OperationEnvelope.failure("HOTFIX_ROLLBACK_FAILED",values=mapOf("message" to failure.message.orEmpty().take(300))) })
+                            { failure -> OperationEnvelope(false, "HOTFIX_ROLLBACK_FAILED", values=mapOf("message" to failure.message.orEmpty().take(300))) })
                     ?: OperationEnvelope.failure("HOTFIX_UNAVAILABLE")
                 else -> {
                     val operationArgs=JSONObject(args.toString())

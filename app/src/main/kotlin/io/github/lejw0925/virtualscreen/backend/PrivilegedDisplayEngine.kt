@@ -128,6 +128,7 @@ internal class PrivilegedDisplayEngine : AutoCloseable {
         if (request.has("expectedWidth")) check(request.getInt("expectedWidth") == geometry.getInt("width") &&
             request.getInt("expectedHeight") == geometry.getInt("height") && request.getInt("expectedRotation") == geometry.getInt("rotation")) { "STALE_OBSERVATION" }
         val width = geometry.getInt("width"); val height = geometry.getInt("height")
+        val displayId = current.display.displayId
         if(action == "preview") {
             val ownerPackage=io.github.lejw0925.virtualscreen.BuildConfig.APPLICATION_ID
             val appUid=context.packageManager.getApplicationInfo(ownerPackage,0).uid
