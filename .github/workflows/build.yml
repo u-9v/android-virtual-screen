@@ -58,6 +58,11 @@ jobs:
           done
           exit 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: universal-debug-apk
+          path: app/build/outputs/apk/debug/app-universal-debug.apk
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: validation-and-debug
@@ -78,7 +83,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/download-artifact@v4
         with:
-          name: validation-and-debug
+          name: universal-debug-apk
           path: artifact
       - name: Publish rolling CI release
         env:
