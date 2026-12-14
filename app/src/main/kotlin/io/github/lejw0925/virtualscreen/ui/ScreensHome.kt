@@ -24,6 +24,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.lejw0925.virtualscreen.VirtualScreenApplication
 import io.github.lejw0925.virtualscreen.backend.BackendKind
 import io.github.lejw0925.virtualscreen.core.RuntimePolicies
@@ -62,12 +65,15 @@ internal fun ScreensHome(
     val l = LocalLanguage.current
     var confirmCloseAll by remember { mutableStateOf(false) }
     val screens = state.screens
-    LaunchedEffect(screens.map { it.id }) {
-        while (isActive) {
-            val ids = app.sessions.state.value.screens.map { it.id }
-            if (ids.isEmpty()) break
-            withContext(Dispatchers.IO) { ids.forEach { runCatching { app.sessions.preview(it) } } }
-            delay(RuntimePolicies.previewIntervalMs)
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycle, screens.map { it.id }) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                val ids = app.sessions.state.value.screens.map { it.id }
+                if (ids.isEmpty()) break
+                withContext(Dispatchers.IO) { ids.forEach { runCatching { app.sessions.preview(it) } } }
+                delay(RuntimePolicies.previewIntervalMs)
+            }
         }
     }
     if (confirmCloseAll) AlertDialog(

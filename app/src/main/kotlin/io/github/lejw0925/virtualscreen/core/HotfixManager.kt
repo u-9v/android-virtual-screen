@@ -10,11 +10,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import org.mozilla.javascript.Context as RhinoContext
+import org.mozilla.javascript.BaseFunction
 import org.mozilla.javascript.ContextFactory
 import org.mozilla.javascript.EvaluatorException
 import org.mozilla.javascript.Function
 import org.mozilla.javascript.Scriptable
 import org.mozilla.javascript.ScriptableObject
+import org.mozilla.javascript.Undefined
 
 data class HotfixToolSpec(val name: String, val description: String, val schemaJson: String)
 data class HotfixStatus(
@@ -79,38 +81,53 @@ class HotfixManager(
     private val factory = GuardedFactory()
     private var used = 0L
 
-    inner class HostApi(
-        private val tools: MutableMap<String, HotfixTool>,
-        private val hooks: MutableMap<String, Function>,
-    ) {
-        fun log(message: String) {
-            log.runtime("hotfix", "script_log", message.take(500))
+    /**
+     * Functions are bound as native Rhino objects instead of wrapping a Kotlin object.
+     * This avoids Android's missing java.beans introspection on every ABI/ROM.
+     */
+    private fun bindHost(cx: RhinoContext, scope: Scriptable, tools: MutableMap<String, HotfixTool>, hooks: MutableMap<String, Function>): Scriptable {
+        val avs = cx.newObject(scope)
+        fun put(name: String, arity: Int, body: (Array<Any?>) -> Any?) {
+            val function = object : BaseFunction() {
+                override fun getFunctionName(): String = name
+                override fun getArity(): Int = arity
+                override fun call(cx: RhinoContext, scope: Scriptable, thisObj: Scriptable, args: Array<Any?>): Any? = body(args)
+            }
+            ScriptableObject.putProperty(avs, name, function)
         }
-
-        fun version(): String = BuildConfig.VERSION_NAME
-
-        fun screens(): String = runCatching { screenSnapshot() }.getOrDefault("[]")
-
-        fun setPolicy(key: String, value: Double): Boolean = RuntimePolicies.set(key, value.toLong())
-
-        fun registerTool(name: String, description: String, schemaJson: String, handler: Function) {
-            val normalized = name.trim().lowercase()
-            require(normalized.matches(Regex("[a-z][a-z0-9_]{1,63}"))) { "INVALID_HOTFIX_TOOL_NAME" }
+        put("log", 1) { args ->
+            log.runtime("hotfix", "script_log", RhinoContext.toString(args.getOrNull(0)).take(500))
+            Undefined.instance
+        }
+        put("version", 0) { BuildConfig.VERSION_NAME }
+        put("screens", 0) { runCatching { screenSnapshot() }.getOrDefault("[]") }
+        put("setPolicy", 2) { args ->
+            RuntimePolicies.set(RhinoContext.toString(args.getOrNull(0)), RhinoContext.toNumber(args.getOrNull(1)).toLong())
+        }
+        put("registerTool", 4) { args ->
+            val name = RhinoContext.toString(args.getOrNull(0)).trim().lowercase()
+            require(name.matches(Regex("[a-z][a-z0-9_]{1,63}"))) { "INVALID_HOTFIX_TOOL_NAME" }
+            val schemaJson = RhinoContext.toString(args.getOrNull(2))
             require(schemaJson.toByteArray().size <= 16_384) { "HOTFIX_SCHEMA_TOO_LARGE" }
             JSONObject(schemaJson)
-            tools[normalized] = HotfixTool(HotfixToolSpec(normalized, description.take(500), schemaJson), handler)
+            val handler = args.getOrNull(3) as? Function ?: error("HOTFIX_HANDLER_REQUIRED")
+            tools[name] = HotfixTool(HotfixToolSpec(name, RhinoContext.toString(args.getOrNull(1)).take(500), schemaJson), handler)
+            Undefined.instance
         }
-
-        fun hook(name: String, handler: Function) {
+        put("hook", 2) { args ->
+            val name = RhinoContext.toString(args.getOrNull(0))
             require(name in setOf("before_tool", "after_tool")) { "UNKNOWN_HOTFIX_HOOK" }
-            hooks[name] = handler
+            hooks[name] = args.getOrNull(1) as? Function ?: error("HOTFIX_HANDLER_REQUIRED")
+            Undefined.instance
         }
-
-        fun storageGet(key: String): String? = prefs.getString("kv_" + key.take(80), null)
-
-        fun storageSet(key: String, value: String) {
-            prefs.edit().putString("kv_" + key.take(80), value.take(8_192)).apply()
+        put("storageGet", 1) { args -> prefs.getString("kv_" + RhinoContext.toString(args.getOrNull(0)).take(80), null) }
+        put("storageSet", 2) { args ->
+            prefs.edit().putString("kv_" + RhinoContext.toString(args.getOrNull(0)).take(80),
+                RhinoContext.toString(args.getOrNull(1)).take(8_192)).apply()
+            Undefined.instance
         }
+        ScriptableObject.putProperty(scope, "avs", avs)
+        return avs
     }
 
     fun initialize() {
@@ -279,7 +296,7 @@ class HotfixManager(
             cx.instructionObserverThreshold = 20_000
             used = 0
             val scope = cx.initStandardObjects()
-            ScriptableObject.putProperty(scope, "avs", RhinoContext.javaToJS(HostApi(tools, hooks), scope))
+            bindHost(cx, scope, tools, hooks)
             cx.evaluateString(scope, source, "hotfix.js", 1, null)
             val onLoad = ScriptableObject.getProperty(scope, "onLoad")
             if (onLoad is Function) onLoad.call(cx, scope, scope, emptyArray())

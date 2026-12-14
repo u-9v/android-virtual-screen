@@ -20,15 +20,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.coroutines.coroutineContext
 
-data class McpTool(val name: String,val description: String,val schema: JSONObject,val readOnly: Boolean = false,val probe: Boolean = true)
+data class McpTool(val name: String,val description: String,val schema: JSONObject,val readOnly: Boolean = false,val probe: Boolean = true,val builtIn: Boolean = true)
 data class ToolActivity(val id: String,val owner: String,val tool: String,val purpose: String,val phase: String,val code: String? = null)
 
 class McpToolRegistry(private val sessions: VirtualScreenSessionManager,
     private val approvals: ControlApprovalManager = ControlApprovalManager(sessions),
     private val clientName: (String) -> String = { "MCP client" },
-    private val language: () -> UiLanguage = { sessions.systemLanguage },
     private val hotfix: HotfixManager? = null,
-    private val log: ActivityLogger = ActivityLogger.NONE) {
+    private val log: ActivityLogger = ActivityLogger.NONE,
+    private val language: () -> UiLanguage = { sessions.systemLanguage }) {
     private val activityLog: ActivityLog? = log as? ActivityLog
     private val defaultOperationObservation = "tree"
     private val current=MutableStateFlow<ToolActivity?>(null)
@@ -73,9 +73,9 @@ class McpToolRegistry(private val sessions: VirtualScreenSessionManager,
             tool(l,"press_key",t("发送虚拟屏导航或编辑按键。默认返回键 4；禁止电源、主屏等全局按键。","Send a display-scoped navigation or editing key. Default: Back (4). Global power/home keys are rejected.","傳送虛擬螢幕導覽或編輯按鍵。預設返回鍵 4；禁止電源、主螢幕等全域按鍵。"),observed+after+("key_code" to integer(4,123).put("enum",JSONArray(DisplayKeys.codes))),observed.keys),
             tool(l,"wait",t("最多等待 30 秒。delay 返回 compact 节点树且不截图；frame_changed 需 fingerprint；node_text 需 text；node_present/absent 需 selector；app_foreground 需 package；ui_stable 要求画面持续稳定 500 毫秒。节点条件不截图。返回新观察及 condition_matched；超时返回当前状态，取消后重新观察。","Wait up to 30 seconds. delay returns a compact node tree without an image; frame_changed requires fingerprint; node_text requires text; node_present/absent requires selector; app_foreground requires package; ui_stable requires 500 ms of unchanged frames. Node conditions avoid screenshots. Return a fresh observation and condition_matched; timeout returns current state, and cancellation requires re-observation.","最多等待 30 秒。delay 傳回 compact 節點樹且不截圖；frame_changed 需 fingerprint；node_text 需 text；node_present/absent 需 selector；app_foreground 需 package；ui_stable 要求畫面持續穩定 500 毫秒。節點條件不截圖。傳回新觀察及 condition_matched；逾時傳回目前狀態，取消後重新觀察。"),
                 lease+mapOf("condition" to choice("delay","frame_changed","node_text","node_present","node_absent","app_foreground","ui_stable"),"text" to string(),"case_sensitive" to boolean(),"fingerprint" to string(),"selector" to selector,"package" to string(),"timeout_ms" to integer(0,30000)),lease.keys,readOnly=true),
-            tool(l,"list_screens",t("列出全部虚拟屏及其显示 ID、尺寸、包名、活动状态和错误。无需重建显示。","List every virtual screen with its display ID, geometry, package, active state and error. Does not rebuild anything.","列出全部虛擬螢幕及其顯示 ID、尺寸、套件名稱、活動狀態和錯誤。無需重建顯示。"),lease,lease.keys,readOnly=true),
-            tool(l,"select_screen",t("选择后续工具默认使用的虚拟屏。不影响其他屏，也不改变控制租约。","Select the screen used by subsequent tools when screen_id is omitted. Other screens and the control lease are unchanged.","選擇後續工具預設使用的虛擬螢幕。不影響其他螢幕，也不改變控制租約。"),lease+mapOf("screen_id" to string(128)),lease.keys+"screen_id"),
-            tool(l,"close_all_screens",t("关闭全部虚拟屏，屏内应用一并停止；保留 MCP 服务和控制租约。","Close every virtual screen and stop its hosted apps; keep the MCP server and control lease.","關閉全部虛擬螢幕，螢幕內應用程式一併停止；保留 MCP 服務和控制租約。"),lease,lease.keys),
+            tool(l,"list_screens",t("列出全部虚拟屏及其显示 ID、尺寸、包名、活动状态和错误。无需重建显示。","List every virtual screen with its display ID, geometry, package, active state and error. Does not rebuild anything.","列出全部虛擬螢幕及其顯示 ID、尺寸、套件名稱、活動狀態和錯誤。無需重建顯示。"),lease,lease.keys,readOnly=true,probe=false),
+            tool(l,"select_screen",t("选择后续工具默认使用的虚拟屏。不影响其他屏，也不改变控制租约。","Select the screen used by subsequent tools when screen_id is omitted. Other screens and the control lease are unchanged.","選擇後續工具預設使用的虛擬螢幕。不影響其他螢幕，也不改變控制租約。"),lease+mapOf("screen_id" to string(128)),lease.keys+"screen_id",probe=false),
+            tool(l,"close_all_screens",t("关闭全部虚拟屏，屏内应用一并停止；保留 MCP 服务和控制租约。","Close every virtual screen and stop its hosted apps; keep the MCP server and control lease.","關閉全部虛擬螢幕，螢幕內應用程式一併停止；保留 MCP 服務和控制租約。"),lease,lease.keys,probe=false),
             tool(l,"get_runtime_diagnostics",t("读取应用版本、后端、全部虚拟屏、热更新状态和最近日志摘要，用于远程排障。","Read app version, backend, all screens, hotfix state and recent log summaries for remote diagnosis.","讀取應用程式版本、後端、全部虛擬螢幕、熱更新狀態和最近日誌摘要，用於遠端排障。"),mapOf("log_limit" to integer(0,80)),emptyList(),readOnly=true,probe=false),
             tool(l,"read_logs",t("读取应用私有运行日志，可按 category 过滤；不会读取系统 logcat。","Read the app's private runtime log, optionally filtered by category. Never reads system logcat.","讀取應用程式私有執行日誌，可按 category 篩選；不會讀取系統 logcat。"),mapOf("limit" to integer(1,100),"category" to string(40)),emptyList(),readOnly=true,probe=false),
             tool(l,"apply_hotfix",t("通过 MCP 热更新一段 JavaScript 修复脚本：可注册新工具、拦截内置工具调用、调整有界运行策略。脚本原子替换并在当前进程立即生效，无需重新编译或安装。dry_run=true 只校验。","Hot-apply a JavaScript repair over MCP: register new tools, wrap built-in tool calls, or adjust bounded runtime policies. The script is replaced atomically and takes effect in the current process without rebuilding or reinstalling. dry_run=true validates only.","透過 MCP 熱更新一段 JavaScript 修復指令碼：可註冊新工具、攔截內建工具呼叫、調整有界執行策略。指令碼原子替換並在目前程序立即生效，無需重新編譯或安裝。dry_run=true 只驗證。"),mapOf("script" to string(70000).put("minLength",1),"name" to string(80),"description" to string(300),"dry_run" to boolean()),setOf("script"),probe=false),
@@ -124,7 +124,7 @@ class McpToolRegistry(private val sessions: VirtualScreenSessionManager,
                 properties.put("purpose", string(300).put("minLength",1))
                 val required = schema.optJSONArray("required") ?: JSONArray().also { schema.put("required", it) }
                 if ((0 until required.length()).none { required.getString(it) == "purpose" }) required.put("purpose")
-                McpTool(spec.name, spec.description + " " + t("每次调用必须填写 purpose。","Every call requires purpose.","每次呼叫必須填寫 purpose。"), schema, probe = false)
+                McpTool(spec.name, spec.description + " " + t("每次调用必须填写 purpose。","Every call requires purpose.","每次呼叫必須填寫 purpose。"), schema, probe = false, builtIn = false)
             }.getOrNull()
         }
         return base + custom
@@ -151,7 +151,7 @@ class McpToolRegistry(private val sessions: VirtualScreenSessionManager,
             // A hotfix may replace a built-in call. Custom tools are dispatched only when
             // no built-in shares their name, so a repair cannot silently shadow core tools.
             val handled=hotfix?.beforeTool(name,args)
-            val custom=if(handled==null && hotfix?.isCustomTool(name)==true) hotfix.callCustom(name,args) else null
+            val custom=if(handled==null && spec.builtIn && hotfix?.isCustomTool(name)==true) hotfix.callCustom(name,args) else null
             val result0=handled ?: custom ?: when(name) {
                 "acquire_control" -> leaseResult(sessions.acquireLease(owner))
                 "release_control" -> when(val decision=sessions.releaseLease(owner,token)) {
