@@ -77,6 +77,7 @@ class MultiScreenSessionTest {
 
     @Test fun hotfixCanRegisterAToolAndRollBack() {
         val hotfix=HotfixManager(context)
+        hotfix.initialize()
         assertTrue(hotfix.status.value.error, hotfix.status.value.available)
         val script="""
             avs.setPolicy('max_screens', 6);
