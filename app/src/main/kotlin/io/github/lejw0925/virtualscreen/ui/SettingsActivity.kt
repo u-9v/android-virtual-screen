@@ -189,7 +189,7 @@ private fun BackendPreferences(app: VirtualScreenApplication, task: (suspend () 
     var confirmProbe by remember { mutableStateOf(false) }
     var probing by remember { mutableStateOf(false) }
     var probeProgress by remember(state.backend) { mutableIntStateOf(0) }
-    val toolCount = remember(app.sessions, state.backend) { McpToolRegistry(app.sessions).tools.size }
+    val toolCount = remember(app.sessions, state.backend) { McpToolRegistry(app.sessions).tools.count { it.probe } }
     val report = state.toolProbe
 
     Section(l.text("授权", "Authorization", "授權")) {
@@ -485,9 +485,9 @@ private fun capabilityLabel(l: UiLanguage,c: CapabilityStatus)=when(c) {
                 style=MaterialTheme.typography.headlineSmall,color=MaterialTheme.colorScheme.onSurface)
             Text(l.text("通过 MCP 连接，使用 Root 或 Shizuku 控制 Android 虚拟屏。","Connect over MCP and control an Android virtual display with Root or Shizuku.","透過 MCP 連線，使用 Root 或 Shizuku 控制 Android 虛擬螢幕。"),
                 style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(l.text("0.1.0 · 19 个 MCP 工具 · 独立显示与手机端接管审批",
-                "0.1.0 · 19 MCP tools · isolated display with on-device takeover approval",
-                "0.1.0 · 19 個 MCP 工具 · 獨立顯示與手機端接管審批"),
+            Text(l.text("0.3.0-multi · 27 个 MCP 工具 · 多屏、自动安装与热更新",
+                "0.3.0-multi · 27 MCP tools · multi-screen, auto-install and hotfix",
+                "0.3.0-multi · 27 個 MCP 工具 · 多螢幕、自動安裝與熱更新"),
                 style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
         }
         ArrowPreference(title=l.text("仓库","Repository","儲存庫"),summary="lejw0925/android-virtual-screen",

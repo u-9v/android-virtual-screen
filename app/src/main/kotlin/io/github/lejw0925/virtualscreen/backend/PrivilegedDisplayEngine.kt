@@ -42,6 +42,7 @@ internal class PrivilegedDisplayEngine : AutoCloseable {
     private var wakeRenewed = 0L
     private var id = ""
     private val hostedTasks = mutableSetOf<Int>()
+    private val hostedPackages = mutableSetOf<String>()
     private var allowOff = false
     @Volatile private var touched = SystemClock.elapsedRealtime()
     private var idleMinutes = 20
@@ -233,6 +234,7 @@ internal class PrivilegedDisplayEngine : AutoCloseable {
             if (!resizeable) "DISPLAY_APP_UNSUPPORTED" else "DISPLAY_LAUNCH_MISMATCH"
         }
         hostedTasks.addAll(tasks.map { it.taskId })
+        hostedPackages.add(target.packageName)
         rotation?.apply(info.screenOrientation)
         return geometry().put("ok", true).put("component", target.flattenToString()).put("restarted", elsewhere).put("resizeable", resizeable)
     }
@@ -263,17 +265,21 @@ internal class PrivilegedDisplayEngine : AutoCloseable {
         val currentDisplay = display?.display?.displayId
         if (currentDisplay != null) {
             val tasks = runCatching { runningTasks() }.getOrDefault(emptyList())
-            val onPhone = tasks.filter { taskDisplay(it) == 0 }.flatMap { task -> listOfNotNull(task.baseActivity?.packageName, task.topActivity?.packageName) }.toSet()
-            val onDisplay = tasks.filter { taskDisplay(it) == currentDisplay }.flatMap { task -> listOfNotNull(task.baseActivity?.packageName, task.topActivity?.packageName) }.toSet()
+            fun packages(filter: (android.app.ActivityManager.RunningTaskInfo) -> Boolean) = tasks.filter(filter)
+                .flatMap { task -> listOfNotNull(task.baseActivity?.packageName, task.topActivity?.packageName) }.toSet()
+            val onPhone = packages { taskDisplay(it) == 0 }
+            val onOtherDisplays = packages { taskDisplay(it) != currentDisplay }
+            val onDisplay = packages { taskDisplay(it) == currentDisplay }
             val owner = io.github.lejw0925.virtualscreen.BuildConfig.APPLICATION_ID
-            onDisplay.asSequence()
-                .filter { it != owner && it !in onPhone }
+            // hostedPackages survives ROMs where a released display no longer reports its tasks.
+            (hostedPackages + onDisplay).asSequence()
+                .filter { it != owner && it !in onPhone && it !in onOtherDisplays }
                 .distinct()
                 .forEach { pkg ->
-                    val system = runCatching {
-                        context.packageManager.getApplicationInfo(pkg, 0).flags and ApplicationInfo.FLAG_SYSTEM != 0
-                    }.getOrDefault(true)
-                    if (!system) {
+                    val uid = runCatching { context.packageManager.getApplicationInfo(pkg, 0).uid }.getOrDefault(0)
+                    // Preinstalled calculator/camera-like apps have app UIDs and must stop;
+                    // uid < 10000 is the system/phone/SystemUI range we never touch.
+                    if (uid >= 10_000) {
                         runCatching { command(listOf("/system/bin/am", "force-stop", pkg)) }
                             .onSuccess { stopped += pkg }
                     }
@@ -288,6 +294,7 @@ internal class PrivilegedDisplayEngine : AutoCloseable {
         runCatching { wakeLock?.release() }; wakeLock = null
         id = ""
         hostedTasks.clear()
+        hostedPackages.clear()
         return stopped
     }
 

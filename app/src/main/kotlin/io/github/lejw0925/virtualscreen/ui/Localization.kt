@@ -25,7 +25,10 @@ fun localizedError(l: UiLanguage,code: String): String = when(code) {
     "ACCESSIBILITY_AUTHORIZATION_FAILED" -> l.text("无障碍服务未能自动启用，请在系统设置中手动开启。","Could not enable accessibility automatically. Turn it on in system settings.","無障礙服務未能自動啟用，請在系統設定中手動開啟。")
     "LEASE_REQUIRED" -> l.text("请重新申请控制权；当前租约已失效。","Acquire control again; the current lease is invalid.","請重新申請控制權；目前租約已失效。")
     "STALE_OBSERVATION", "CONTROL_CHANGED", "STALE_VIRTUAL_SCREEN" -> l.text("屏幕或控制权已改变。请重新观察后再操作。","The screen or controller changed. Observe again before acting.","螢幕或控制權已改變。請重新觀察後再操作。")
-    "NO_VIRTUAL_SCREEN", "DISPLAY_GONE" -> l.text("虚拟屏未运行，请先启动。","The virtual screen is not running. Start it first.","虛擬螢幕未執行，請先啟動。")
+    "NO_VIRTUAL_SCREEN", "DISPLAY_GONE", "SCREEN_NOT_FOUND" -> l.text("虚拟屏未运行，请先启动。","The virtual screen is not running. Start it first.","虛擬螢幕未執行，請先啟動。")
+    "SCREEN_LIMIT_REACHED" -> l.text("已达到虚拟屏数量上限。关闭一块屏或调高热更新策略后再试。","The screen limit is reached. Close a screen or raise the hotfix policy first.","已達虛擬螢幕數量上限。關閉一個螢幕或調高熱更新策略後再試。")
+    "HOTFIX_UNAVAILABLE", "HOTFIX_APPLY_FAILED", "HOTFIX_ROLLBACK_FAILED", "HOTFIX_SCRIPT_SIZE", "HOTFIX_TOOL_FAILED" ->
+        l.text("热更新未生效。请查看 get_runtime_diagnostics 与 read_logs 后重试。","The hotfix did not apply. Check get_runtime_diagnostics and read_logs, then retry.","熱更新未生效。請查看 get_runtime_diagnostics 與 read_logs 後重試。")
     "NO_RUNNING_APP" -> l.text("虚拟屏中目前没有运行应用，无法读取 UI 树。已返回可启动应用清单，请先打开一个应用。","No app is currently running on the virtual display, so its UI tree is unavailable. The launchable app list is included; open an app first.","虛擬螢幕中目前沒有執行中的應用程式，無法讀取 UI 樹。已傳回可啟動應用程式清單，請先開啟一個應用程式。")
     "DISPLAY_FRAME_PENDING" -> l.text("应用画面尚未就绪，请稍后重新观察。","The app has not produced a frame yet. Observe again shortly.","應用程式畫面尚未就緒，請稍後重新觀察。")
     "PHONE_GESTURE_ACTIVE", "PHONE_VIEWER_ACTIVE" -> l.text("手机仍在手动操作虚拟屏，请结束当前触摸后再允许接管。","The phone is still controlling the virtual display. Finish the current gesture before allowing control.","手機仍在手動操作虛擬螢幕，請結束目前觸控後再允許接管。")

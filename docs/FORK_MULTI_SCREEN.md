@@ -18,7 +18,7 @@
 - 每块虚拟屏对应一个独立的特权后端进程（Root `app_process` 或 Shizuku UserService），互不共享 `displayId`、Surface 和输入通道。
 - MCP 创建接口 `create_screen` 可以重复调用，默认上限 4 块，硬上限 8 块；热更新可通过 `avs.setPolicy("max_screens", N)` 调整。
 - 手机端首页显示全部虚拟屏的实时缩略图、displayId、分辨率、当前包名和错误状态；可逐块「接管」或「关闭」，也可「全部关闭」。
-- 关闭一块屏时，特权引擎会在释放 `VirtualDisplay` 前对只在该屏运行、且主屏没有同名任务的第三方应用执行 `am force-stop`；系统应用和主屏同时打开的应用不会被强制停止。
+- 关闭一块屏时，特权引擎会记录该屏启动过的包，并在释放 `VirtualDisplay` 前对只在该屏运行、主屏和其他虚拟屏都没有同名任务的包执行 `am force-stop`。预装但使用普通应用 UID（uid≥10000）的计算器/相机等也会停止；uid<10000 的核心系统进程不碰。
 - 关闭动作由该屏自己的后端完成：Shizuku 解除对应 UserService 绑定，Root 关闭对应 `app_process` 的 stdin，进程和显示一起退出。
 
 ## 3. MCP 多屏参数
@@ -138,7 +138,9 @@ chmod +x scripts/adb-auto-install.sh
 ANDROID_SERIAL=<serial> ./scripts/adb-auto-install.sh
 ```
 
-脚本每 60 秒读取 `ci-latest/build-info.json`，commit 变化时下载 APK 并执行 `adb install -r -d -g`；安装成功后写入 `~/.local/state/avs-auto-install/last-installed-commit`。单次检查用 `--once`。
+脚本每 60 秒读取 `ci-latest/build-info.json`，commit 变化时下载 APK，优先执行无界面的 `adb shell cmd package install -r -d -g`（锁屏也能装）；若该路径失败且手机已解锁，再回退到 `adb install -r -d -g`。安装成功后写入 `~/.local/state/avs-auto-install/last-installed-commit`。单次检查用 `--once`。
+
+如果 ROM 仍弹出安装器确认框，脚本会失败等待下一次；此时可像本会话一样用截图定位 `android:id/button1`（「继续安装」）并只点该按钮，再重跑。
 
 作为用户级 systemd 服务常驻：
 
@@ -173,3 +175,4 @@ systemctl --user enable --now avs-auto-install.service
 - [ ] `apply_hotfix` 注册的新工具出现在 `tools/list`，调用返回预期
 - [ ] `rollback_hotfix` 后新工具消失
 - [ ] `ci-latest` 构建能被 `adb-auto-install.sh --once` 安装
+- [ ] Shizuku+ 设备可执行 `adb shell pm grant io.github.u9v.virtualscreen af.shizuku.plus.permission.API_V23` 后无界面授权

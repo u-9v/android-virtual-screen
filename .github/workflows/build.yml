@@ -34,8 +34,6 @@ jobs:
           path: ~/.m2/repository
           key: robolectric-${{ runner.os }}-${{ hashFiles('app/build.gradle.kts') }}
           restore-keys: robolectric-${{ runner.os }}-
-      - name: Show hotfix runtime resolution
-        run: ./gradlew -q :app:dependencies --configuration debugUnitTestRuntimeClasspath | grep -i -E 'rhino|faendir' || true
       - name: Verify and build
         env:
           AVS_DEBUG_KEYSTORE_BASE64: ${{ secrets.AVS_DEBUG_KEYSTORE_BASE64 }}
