@@ -194,10 +194,11 @@ open class MainActivity : ComponentActivity() {
                         )
                         ExtendedFloatingActionButton(
                             onClick = { homeError = null; runHome {
-                                val lease = app.sessions.phoneTakeover()
-                                val created = app.sessions.create(lease.owner, lease.token)
-                                val id = created.values["screen_id"] as? String
-                                if (!created.ok || id == null) throw IllegalStateException(created.code ?: "SCREEN_CREATE_FAILED")
+                                val id = phoneControl(app) { lease ->
+                                    val created = app.sessions.create(lease.owner, lease.token)
+                                    created.values["screen_id"] as? String
+                                        ?: throw IllegalStateException(created.code ?: "SCREEN_CREATE_FAILED")
+                                }
                                 withContext(Dispatchers.Main) { openViewer(id) }
                             } },
                             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp),
@@ -216,21 +217,24 @@ open class MainActivity : ComponentActivity() {
                             ?: (server.lastError ?: state.errorCode)?.let { localizedError(language, it) },
                         onOpen = ::openViewer,
                         onCreate = { homeError = null; runHome {
-                            val lease = app.sessions.phoneTakeover()
-                            val created = app.sessions.create(lease.owner, lease.token)
-                            val id = created.values["screen_id"] as? String
-                            if (!created.ok || id == null) throw IllegalStateException(created.code ?: "SCREEN_CREATE_FAILED")
+                            val id = phoneControl(app) { lease ->
+                                val created = app.sessions.create(lease.owner, lease.token)
+                                created.values["screen_id"] as? String
+                                    ?: throw IllegalStateException(created.code ?: "SCREEN_CREATE_FAILED")
+                            }
                             withContext(Dispatchers.Main) { openViewer(id) }
                         } },
                         onClose = { id -> homeError = null; runHome {
-                            val lease = app.sessions.phoneTakeover()
-                            val closed = app.sessions.close(lease.owner, lease.token, id)
-                            if (!closed.ok) throw IllegalStateException(closed.code ?: "SCREEN_CLOSE_FAILED")
+                            phoneControl(app) { lease ->
+                                val closed = app.sessions.close(lease.owner, lease.token, id)
+                                if (!closed.ok) throw IllegalStateException(closed.code ?: "SCREEN_CLOSE_FAILED")
+                            }
                         } },
                         onCloseAll = { homeError = null; runHome {
-                            val lease = app.sessions.phoneTakeover()
-                            val closed = app.sessions.closeAll(lease.owner, lease.token)
-                            if (!closed.ok) throw IllegalStateException(closed.code ?: "SCREEN_CLOSE_FAILED")
+                            phoneControl(app) { lease ->
+                                val closed = app.sessions.closeAll(lease.owner, lease.token)
+                                if (!closed.ok) throw IllegalStateException(closed.code ?: "SCREEN_CLOSE_FAILED")
+                            }
                         } },
                         onSettings = { openSettings() }, onBackend = { openSettings("BACKEND") },
                         onAccessibility = { enabled -> if (enabled) runHome { app.sessions.ensureAccessibility() }

@@ -46,7 +46,7 @@ jobs:
           retention-days: 14
 
   publish-ci:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/multi-screen-hotfix')
     needs: verify
     runs-on: ubuntu-24.04
     permissions:
