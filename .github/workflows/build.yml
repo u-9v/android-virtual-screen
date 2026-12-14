@@ -86,7 +86,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          cp artifact/app/build/outputs/apk/debug/app-universal-debug.apk dist/virtual-screen-multi-debug.apk
+          APK=$(find artifact -name 'app-universal-debug.apk' -print -quit)
+          test -n "$APK"
+          cp "$APK" dist/virtual-screen-multi-debug.apk
           sha256sum dist/virtual-screen-multi-debug.apk > dist/SHA256SUMS
           VERSION=$(python3 - <<'PY'
           import re
