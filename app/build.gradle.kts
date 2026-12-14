@@ -14,11 +14,12 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "io.github.lejw0925.virtualscreen"
+        // Fork-specific application id: the upstream app and this multi-screen build coexist.
+        applicationId = "io.github.u9v.virtualscreen"
         minSdk = 33
         targetSdk = 37
-        versionCode = 6
-        versionName = "0.2.1"
+        versionCode = 10000
+        versionName = "0.3.0-multi"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
@@ -33,9 +34,25 @@ android {
         }
     }
 
+    // CI builds must keep one stable debug identity; otherwise every run would generate a
+    // different debug key and `adb install -r` would fail with UPDATE_INCOMPATIBLE.
+    val ciDebugKeystore = providers.environmentVariable("AVS_DEBUG_KEYSTORE_BASE64").orNull
+    if (!ciDebugKeystore.isNullOrBlank()) {
+        val keystore = layout.buildDirectory.file("ci/debug.jks").get().asFile
+        keystore.parentFile.mkdirs()
+        keystore.writeBytes(java.util.Base64.getDecoder().decode(ciDebugKeystore))
+        signingConfigs.create("ciDebug") {
+            storeFile = keystore
+            storePassword = providers.environmentVariable("AVS_DEBUG_STORE_PASSWORD").get()
+            keyAlias = providers.environmentVariable("AVS_DEBUG_KEY_ALIAS").get()
+            keyPassword = providers.environmentVariable("AVS_DEBUG_KEY_PASSWORD").get()
+        }
+    }
+
     buildTypes {
         debug {
             versionNameSuffix = "-debug"
+            if (!ciDebugKeystore.isNullOrBlank()) signingConfig = signingConfigs.getByName("ciDebug")
         }
         release {
             if (!releaseKeystore.isNullOrBlank()) signingConfig = signingConfigs.getByName("production")

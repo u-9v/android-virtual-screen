@@ -1,0 +1,60 @@
+name: Sync upstream
+
+on:
+  schedule:
+    # Daily at 03:17 UTC; keeps the fork current without touching local work.
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+  issues: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Merge upstream/main without rewriting fork features
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "avs-upstream-bot"
+          git config user.email "avs-upstream-bot@users.noreply.github.com"
+          git remote add upstream https://github.com/lejw0925/android-virtual-screen.git
+          git fetch upstream main
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "Fork already contains upstream/main."
+            exit 0
+          fi
+          if git merge --no-edit upstream/main; then
+            git push origin HEAD:main
+            # GITHUB_TOKEN pushes do not trigger `on: push`; dispatch the build explicitly.
+            gh workflow run build.yml --ref main
+          else
+            conflicts=$(git diff --name-only --diff-filter=U | tr '\n' ' ')
+            git merge --abort
+            body=$(printf 'Automatic merge of `upstream/main` conflicted. The fork was left untouched.\n\nConflicting files:\n\n```\n%s\n```\n\nResolve locally with:\n\n```sh\ngit fetch upstream main\ngit merge upstream/main\n```\n\nThen push to `main`. Do not force-push or reset the fork; that would discard the multi-screen and hotfix features.' "$conflicts")
+            existing=$(gh issue list --state open --search 'Upstream sync conflict in:title' --json number --jq '.[0].number // empty')
+            if [ -n "$existing" ]; then
+              gh issue comment "$existing" --body "$body"
+            else
+              gh issue create --title "Upstream sync conflict" --body "$body"
+            fi
+            exit 1
+          fi
+      - name: Report failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "Upstream sync needs a manual merge; see the workflow log and the tracking issue."

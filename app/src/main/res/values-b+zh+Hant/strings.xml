@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">虛擬屏</string>
+    <string name="app_name">虛擬屏 多屏版</string>
     <string name="accessibility_description">觀察與操作本 App 的虛擬螢幕節點。僅在需要虛擬螢幕自動化時啟用。</string>
     <string name="notification_channel">虛擬螢幕</string>
     <string name="notification_running">虛擬螢幕服務已啟用</string>
