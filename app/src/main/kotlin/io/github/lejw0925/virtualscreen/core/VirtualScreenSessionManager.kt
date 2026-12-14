@@ -421,7 +421,8 @@ class VirtualScreenSessionManager(
     suspend fun create(owner: String, token: String, config: VirtualScreenConfig = defaultDisplayConfig, label: String? = null): OperationEnvelope = mutex.withLock {
         requireLease(owner, token)
         val limit = RuntimePolicies.maxScreens.coerceIn(1, HARD_MAX_SCREENS)
-        check(screens.size < limit) { "SCREEN_LIMIT_REACHED" }
+        if (screens.size >= limit) return@withLock OperationEnvelope.failure(
+            "SCREEN_LIMIT_REACHED", values = mapOf("screen_limit" to limit, "screen_count" to screens.size))
         val expected = epoch.get()
         val selected = backendSlot(state.value.backend)
         val backend = obtainBackend(state.value.backend)

@@ -80,6 +80,7 @@ class HotfixManager(
 
     private val factory = GuardedFactory()
     private var used = 0L
+    @Volatile private var runtimeError: String? = null
 
     /**
      * Functions are bound as native Rhino objects instead of wrapping a Kotlin object.
@@ -140,7 +141,7 @@ class HotfixManager(
                     return@synchronized
                 }
                 if (!currentFile.isFile) {
-                    mutableStatus.value = HotfixStatus(available = runtimeAvailable())
+                    mutableStatus.value = HotfixStatus(available = runtimeAvailable(), error = runtimeError)
                     return@synchronized
                 }
                 prefs.edit().putInt("boot_attempts", attempts + 1).apply()
@@ -334,7 +335,10 @@ class HotfixManager(
         }
     }
 
-    private fun runtimeAvailable(): Boolean = runCatching { Class.forName("org.mozilla.javascript.Context"); true }.getOrDefault(false)
+    private fun runtimeAvailable(): Boolean = runCatching {
+        Class.forName("org.mozilla.javascript.Context")
+        true
+    }.onFailure { runtimeError = it.toString().take(300) }.getOrDefault(false)
 
     private fun sha256(text: String): String = MessageDigest.getInstance("SHA-256")
         .digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
