@@ -33,7 +33,11 @@ serial_args() {
 device_ready() {
   local out
   out=$(adb_cmd devices 2>/dev/null | awk 'NR>1 && $2=="device" {print $1}')
-  [ -n "$out" ]
+  [ -n "$out" ] || return 1
+  # Package installer refuses while the phone is asleep/locked. Never wake the
+  # owner's display from here; wait for the unlock instead.
+  adb_cmd shell dumpsys power 2>/dev/null | grep -q 'mWakefulness=Awake' || return 1
+  ! adb_cmd shell dumpsys window 2>/dev/null | grep -q 'mDreamingLockscreen=true'
 }
 
 install_once() {
@@ -48,7 +52,7 @@ install_once() {
     return 0
   fi
   if ! device_ready; then
-    log "no adb device; waiting"
+    log "no unlocked adb device; waiting for the owner to unlock"
     return 0
   fi
   url="https://github.com/$REPO/releases/download/ci-latest/$ASSET?t=$(date +%s)"
