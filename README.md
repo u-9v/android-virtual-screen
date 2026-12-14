@@ -1,3 +1,5 @@
+> **本仓库是多屏分支（u-9v fork）**：支持同时创建多块虚拟屏、在应用首页统一接管/关闭、GitHub Actions 滚动构建 + ADB 自动安装，以及 MCP 热更新。与原版使用不同包名，可共存。详见 [多屏分支说明](docs/FORK_MULTI_SCREEN.md)。
+
 <div align="center">
   <img src="docs/images/logo.svg" width="104" alt="虚拟屏" />
   <h1>虚拟屏 · Virtual Screen</h1>

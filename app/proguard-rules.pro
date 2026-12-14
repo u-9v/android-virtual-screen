@@ -6,3 +6,14 @@
 # The reference is only reached on desktop JVMs, so warn suppression is enough.
 -dontwarn java.lang.management.ManagementFactory
 -dontwarn java.lang.management.RuntimeMXBean
+
+# Rhino is loaded reflectively by the hotfix runtime.
+-keep class org.mozilla.javascript.** { *; }
+-keep class com.faendir.rhino.** { *; }
+-dontwarn org.mozilla.javascript.**
+-dontwarn java.beans.**
+-dontwarn javax.script.**
+
+# JavaScript calls these methods by name through Rhino's Java wrapper.
+-keep class io.github.lejw0925.virtualscreen.core.HotfixManager$HostApi { *; }
+-keepclassmembers class io.github.lejw0925.virtualscreen.core.HotfixManager$HostApi { public *; }
